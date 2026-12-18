@@ -1,11 +1,36 @@
+# macOS
 .DS_Store
+
+# 환경 변수·비밀 값
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.p8
+*.p12
+*.jks
+*.mobileprovision
+google-services.json
+GoogleService-Info.plist
+
+# 개인 설정 (Claude Code·에디터)
+.claude/settings.local.json
+mobile/.claude/settings.local.json
+.vscode/
+.idea/
+
+# 로그
+*.log
+npm-debug.log*
+
+# 앱 빌드·의존성·로컬 데이터
 mobile/node_modules/
 mobile/.expo/
 mobile/coverage/
 mobile/dist/
+mobile/ios/
+mobile/android/
 mobile/*.db
 mobile/*.sqlite
 mobile/pilot-exports/
