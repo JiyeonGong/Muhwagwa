@@ -34,3 +34,6 @@ mobile/android/
 mobile/*.db
 mobile/*.sqlite
 mobile/pilot-exports/
+
+# 참고 그림 (다른 사람 그림일 수 있어 공개 저장소에 올리지 않음, 로컬에만 보관)
+design/reference/

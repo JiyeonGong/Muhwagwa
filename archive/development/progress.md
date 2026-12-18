@@ -151,14 +151,14 @@
 시스템에 Node 22.13.1 version manager가 없는 현재 환경:
 
 ```sh
-cd "/Users/gongjiyeon/Desktop/무화과/mobile"
+cd "무화과/mobile"
 npx --yes --package node@22.13.1 --call "npm run ios"
 ```
 
 SQLite smoke 포함:
 
 ```sh
-cd "/Users/gongjiyeon/Desktop/무화과/mobile"
+cd "무화과/mobile"
 EXPO_PUBLIC_DB_TEST_MODE=1 npx --yes --package node@22.13.1 --call "npm run ios"
 ```
 
