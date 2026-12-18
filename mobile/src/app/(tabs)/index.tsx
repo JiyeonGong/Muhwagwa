@@ -6,27 +6,38 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Fig } from '@/components/Fig';
 import { Body, Button, DayDots, DoneBadge, Paper, Title } from '@/components/ui';
+import { useAuth } from '@/data/auth';
 import { type Challenge, devShiftAllOneDay, getActiveChallenges, MAX_ACTIVE, setCheck } from '@/data/db';
 import { syncReminders } from '@/data/reminders';
+import { getTogetherMembers } from '@/data/social';
 import { onRemoteChange, requestSync } from '@/data/syncRunner';
 import { useReload } from '@/data/useReload';
 import { type ChallengeProgress, progressOf, stageMessage, toDateKey } from '@/domain/challenge';
+import type { TogetherMember } from '@/domain/friends';
 import { formatTime } from '@/domain/reminder';
 import { color, font } from '@/theme';
 
 type Item = { challenge: Challenge; p: ChallengeProgress };
+/** 친구 기능을 쓸 수 있는지와 함께하는 친구들 */
+type Social = { on: boolean; members: TogetherMember[] };
 
 export default function TodayScreen() {
   const db = useSQLiteContext();
   const [items, setItems] = useState<Item[] | null>(null);
+  const signedIn = !!useAuth().session;
+  const [members, setMembers] = useState<TogetherMember[]>([]);
+  const social: Social = { on: signedIn, members };
 
   const load = useCallback(() => {
     const today = toDateKey(new Date());
     getActiveChallenges(db).then((list) => {
       setItems(list.map((c) => ({ challenge: c, p: progressOf(c.startDate, c.checkedDates, today) })));
       syncReminders(list);
+      if (signedIn && list.some((c) => c.togetherId)) {
+        getTogetherMembers().then(setMembers, () => undefined);
+      }
     });
-  }, [db]);
+  }, [db, signedIn]);
   useReload(
     useCallback(() => {
       load();
@@ -60,7 +71,9 @@ export default function TodayScreen() {
   ) : null;
 
   if (items.length === 1) {
-    return <SingleChallenge item={items[0]} onToggle={toggle} canAdd={canAdd} devTools={devTools} />;
+    return (
+      <SingleChallenge item={items[0]} onToggle={toggle} canAdd={canAdd} devTools={devTools} social={social} />
+    );
   }
 
   return (
@@ -70,7 +83,7 @@ export default function TodayScreen() {
         {items.filter((i) => i.p.checkedToday).length} / {items.length} 했어요
       </Body>
       {items.map((item) => (
-        <ChallengeCard key={item.challenge.id} item={item} onToggle={toggle} />
+        <ChallengeCard key={item.challenge.id} item={item} onToggle={toggle} social={social} />
       ))}
       {canAdd ? (
         <Button label="+ 다른 목표도 키우기" variant="soft" style={styles.add} onPress={() => router.push('/new')} />
@@ -106,17 +119,57 @@ function ReminderLink({ c, compact }: { c: Challenge; compact?: boolean }) {
   );
 }
 
+/** 함께하는 친구들의 오늘, 그리고 친구 초대 링크 */
+function Together({ c, p, social, compact }: { c: Challenge; p: ChallengeProgress; social: Social; compact?: boolean }) {
+  if (!social.on) return null;
+  const today = toDateKey(new Date());
+  const others = c.togetherId ? social.members.filter((m) => m.togetherId === c.togetherId) : [];
+  return (
+    <View style={styles.together}>
+      {others.map((m) => {
+        const done = m.checkedDates.includes(today);
+        return (
+          <View
+            key={m.userId}
+            style={[styles.mate, done && styles.mateDone]}
+            accessible
+            accessibilityLabel={`${m.nickname}, 오늘 ${done ? '했어요' : '아직 안 했어요'}`}
+          >
+            <Body style={[styles.mateText, done && styles.mateTextDone]}>
+              {m.nickname} {done ? '✓' : '·'}
+            </Body>
+          </View>
+        );
+      })}
+      {p.isOver ? null : (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push({ pathname: '/together', params: { id: c.id } })}
+          hitSlop={8}
+          style={styles.reminder}
+        >
+          <Body muted style={styles.reminderText}>
+            {others.length > 0 ? '친구 더 초대하기' : compact ? '친구와 함께' : '친구와 함께하기'}
+          </Body>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
 /** 목표가 하나일 때: 무화과를 크게 */
 function SingleChallenge({
   item: { challenge: c, p },
   onToggle,
   canAdd,
   devTools,
+  social,
 }: {
   item: Item;
   onToggle: ToggleFn;
   canAdd: boolean;
   devTools: ReactNode;
+  social: Social;
 }) {
   const today = toDateKey(new Date());
   return (
@@ -142,6 +195,7 @@ function SingleChallenge({
       <Title style={styles.action}>{c.action}</Title>
       {c.cue ? <Body muted>{c.cue}</Body> : null}
       {p.isOver ? null : <ReminderLink c={c} />}
+      <Together c={c} p={p} social={social} />
 
       <View style={styles.figWrap}>
         <Fig stage={p.stage} size={260} />
@@ -170,7 +224,15 @@ function SingleChallenge({
 }
 
 /** 목표가 여러 개일 때: 목표마다 카드 하나 */
-function ChallengeCard({ item: { challenge: c, p }, onToggle }: { item: Item; onToggle: ToggleFn }) {
+function ChallengeCard({
+  item: { challenge: c, p },
+  onToggle,
+  social,
+}: {
+  item: Item;
+  onToggle: ToggleFn;
+  social: Social;
+}) {
   const today = toDateKey(new Date());
   return (
     <View style={styles.card}>
@@ -183,6 +245,7 @@ function ChallengeCard({ item: { challenge: c, p }, onToggle }: { item: Item; on
           <Body style={styles.cardAction}>{c.action}</Body>
           {c.cue ? <Body muted style={styles.cardCue}>{c.cue}</Body> : null}
           {p.isOver ? null : <ReminderLink c={c} compact />}
+          <Together c={c} p={p} social={social} compact />
         </View>
       </View>
       <DayDots days={p.days} size={24} onToggle={(date, checked) => onToggle(c.id, date, checked)} />
@@ -229,6 +292,18 @@ const styles = StyleSheet.create({
   action: { marginTop: 4 },
   reminder: { alignSelf: 'flex-start', marginTop: 6, minHeight: 32, justifyContent: 'center' },
   reminderText: { fontSize: 13, textDecorationLine: 'underline' },
+  together: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 2 },
+  mate: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.card,
+  },
+  mateDone: { borderColor: color.plumLine, backgroundColor: color.plumSoft },
+  mateText: { fontSize: 13 },
+  mateTextDone: { color: color.plumDeep, fontWeight: '700' },
   figWrap: { alignItems: 'center', marginTop: 4 },
   message: { textAlign: 'center', fontFamily: font.serif, fontSize: 17, color: color.plumDeep },
   dots: { marginTop: 20 },

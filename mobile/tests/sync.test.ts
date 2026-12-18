@@ -6,6 +6,7 @@ import {
   finishChallenge,
   getActiveChallenges,
   listGoals,
+  markTogether,
   migrate,
   setCheck,
   startChallenge,
@@ -136,5 +137,18 @@ describe('동기화', () => {
     const fresh = await device();
     expect(await syncOnce(fresh, remote)).toMatchObject({ pulled: 9 });
     expect((await getActiveChallenges(fresh)).map((c) => c.goalTitle)).toEqual(['영어', '운동', '독서']);
+  });
+
+  it('함께하는 도전 표시도 다른 기기로 전해진다', async () => {
+    const { remote, tables } = memoryServer();
+    const a = await device();
+    const b = await device();
+    const id = await startChallenge(a, { goalTitle: '영어', action: '문장', startDate: '2026-12-15' }, at(15));
+    await syncOnce(a, remote);
+    await markTogether(a, id, at(15, 14));
+    await syncOnce(a, remote);
+    expect(tables.challenges.get(id)).toMatchObject({ together_id: id });
+    await syncOnce(b, remote);
+    expect((await getActiveChallenges(b))[0].togetherId).toBe(id);
   });
 });

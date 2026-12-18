@@ -15,7 +15,7 @@ await db.exec(`
   grant execute on function auth.uid() to anon, authenticated;
   alter default privileges in schema public grant all on tables to anon, authenticated;
 `);
-for (const f of ['20261218000000_init.sql', '20261218000100_apple_tokens.sql'])
+for (const f of ['20261218000000_init.sql', '20261218000100_apple_tokens.sql', '20261219000000_friends.sql'])
   await db.exec(readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
 ok(true, '마이그레이션 실행');
 
@@ -65,3 +65,96 @@ await as(U1, 'select public.delete_my_account()');
 const left = await db.query('select (select count(*) from goals) + (select count(*) from challenges) + (select count(*) from checkins) as n');
 ok(Number(left.rows[0].n) === 0, '계정을 지우면 기록도 모두 지워진다');
 ok(!!(await err(db.query(`set role anon; select public.delete_my_account()`))), '로그인 안 한 사람은 삭제 함수를 못 부른다');
+
+// 친구 기능 ------------------------------------------------------------------
+await db.exec('reset role');
+const A = '33333333-3333-3333-3333-333333333333', B = '44444444-4444-4444-4444-444444444444', X = '55555555-5555-5555-5555-555555555555';
+await db.exec(`insert into auth.users (id) values ('${A}'), ('${B}'), ('${X}')`);
+const rpc = async (u, fn, args = '') => (await as(u, `select public.${fn}(${args}) as v`)).rows[0].v;
+
+const pa = await rpc(A, 'my_friend_profile');
+ok(/^[A-HJ-NP-Z2-9]{6}$/.test(pa.friend_code) && pa.nickname === null, '처음 부르면 6자리 친구 코드가 생긴다');
+await as(A, `update profiles set nickname = '지연' where id = $1`, [A]);
+await as(B, `select public.my_friend_profile()`);
+await as(B, `update profiles set nickname = '민수' where id = $1`, [B]);
+ok(!!(await err(as(A, `update profiles set friend_code = 'AAAAAA' where id = $1`, [A]))), '친구 코드는 직접 바꿀 수 없다');
+ok(!!(await err(as(A, `update profiles set nickname = '아주아주아주아주긴별명입니다' where id = $1`, [A]))), '별명은 12자까지');
+const code2 = await rpc(A, 'reset_friend_code');
+ok(code2 !== pa.friend_code && code2.length === 6, '친구 코드를 새로 받을 수 있다');
+ok((await err(as(B, `select public.add_friend('ZZZZZZ')`)))?.includes('code_not_found'), '없는 코드는 친구가 안 된다');
+ok((await err(as(A, `select public.add_friend($1)`, [code2])))?.includes('own_code'), '내 코드로는 친구가 안 된다');
+const added = (await as(B, `select public.add_friend($1) as v`, [` ${code2.slice(0, 3).toLowerCase()}-${code2.slice(3)} `])).rows[0].v;
+ok(added.nickname === '지연', '친구 코드(소문자·띄어쓰기 섞여도)로 친구가 된다');
+ok((await rpc(A, 'friend_gardens')).map((f) => f.nickname).join() === '민수', '친구는 양쪽으로 맺어진다');
+ok((await rpc(X, 'friend_gardens')).length === 0, '친구가 아니면 목록에 없다');
+ok(!!(await err(as(A, 'select * from friendships'))), '친구 표는 앱에서 직접 볼 수 없다');
+ok(!!(await err(as(A, `insert into friendships (user_id, friend_id) values ($1, $2)`, [A, X]))), '친구 표에 직접 넣을 수 없다');
+
+// A의 정원
+const GA = 'aaaaaaaa-0000-0000-0000-00000000000a', CA = 'cccccccc-0000-0000-0000-00000000000a';
+await as(A, `insert into goals (id, title, created_at, updated_at) values ($1, '영어', now(), now())`, [GA]);
+await as(A, `insert into challenges (id, goal_id, action, cue, start_date, created_at, updated_at)
+  values ($1, $2, '문장 하나 말하기', '퇴근길', public.today_kst() - 1, now(), now())`, [CA, GA]);
+for (const [d, del] of [[1, false], [0, true]])
+  await as(A, `insert into checkins (id, challenge_id, date, updated_at, deleted)
+    values ($1 || ':' || (public.today_kst() - $3::int), $2, public.today_kst() - $3::int, now(), $4)`, [CA, CA, d, del]);
+const gB = (await rpc(B, 'friend_gardens'))[0];
+const goalA = gB.goals[0];
+ok(goalA.title === '영어' && goalA.active.action === '문장 하나 말하기' && goalA.active.checked.length === 1,
+  '친구 정원: 목표·할 일·체크한 날(취소한 날 제외)이 보인다');
+ok(!JSON.stringify(gB).includes('퇴근길'), '친구 정원에 "할 시간" 메모는 안 보인다');
+ok((await as(B, 'select * from goals')).rows.length === 0, '친구라도 목표 표를 직접 읽을 수는 없다');
+
+// 응원
+await as(B, `select public.send_cheer($1, 'cheer')`, [A]);
+ok((await err(as(B, `select public.send_cheer($1, 'clap')`, [A])))?.includes('already_cheered'), '한 친구에게 하루 한 번만 응원');
+ok((await err(as(X, `select public.send_cheer($1, 'cheer')`, [A])))?.includes('not_friend'), '친구가 아니면 응원할 수 없다');
+ok(!!(await err(as(A, `select public.send_cheer($1, '바보')`, [B]))), '정해진 응원 문구만 보낼 수 있다');
+ok((await rpc(B, 'friend_gardens'))[0].cheered_today === true, '오늘 응원했는지 보인다');
+let inbox = await rpc(A, 'my_inbox');
+ok(inbox.cheers.length === 1 && inbox.cheers[0].nickname === '민수' && inbox.cheers[0].kind === 'cheer', '받은 응원이 보인다');
+await as(A, 'select public.mark_cheers_seen()');
+ok((await rpc(A, 'my_inbox')).cheers.length === 0, '본 응원은 다시 안 보인다');
+
+// 함께하는 도전
+ok((await err(as(A, `select public.invite_friend($1, $2)`, [CA, B])))?.includes('not_synced'), 'together_id 없이는 초대 못 함');
+await as(A, `update challenges set together_id = id, updated_at = now() where id = $1`, [CA]);
+ok((await err(as(A, `select public.invite_friend($1, $2)`, [CA, X])))?.includes('not_friend'), '친구가 아니면 초대 못 함');
+ok((await err(as(B, `select public.invite_friend($1, $2)`, [CA, A])))?.includes('challenge_not_found'), '남의 도전으로는 초대 못 함');
+await as(A, `select public.invite_friend($1, $2)`, [CA, B]);
+await as(A, `select public.invite_friend($1, $2)`, [CA, B]);
+inbox = await rpc(B, 'my_inbox');
+ok(inbox.invites.length === 1 && inbox.invites[0].action === '문장 하나 말하기' && inbox.invites[0].together_id === CA,
+  '초대가 한 번만 들어오고 할 일·시작일이 같이 온다');
+ok((await rpc(X, 'my_inbox')).invites.length === 0, '남의 초대는 안 보인다');
+const GB = 'aaaaaaaa-0000-0000-0000-00000000000b', CB = 'cccccccc-0000-0000-0000-00000000000b';
+await as(B, `insert into goals (id, title, created_at, updated_at) values ($1, '영어', now(), now())`, [GB]);
+await as(B, `insert into challenges (id, goal_id, action, start_date, together_id, created_at, updated_at)
+  values ($1, $2, '문장 하나 말하기', public.today_kst() - 1, $3, now(), now())`, [CB, GB, CA]);
+await as(B, `insert into checkins (id, challenge_id, date, updated_at) values ($1 || ':' || public.today_kst(), $2, public.today_kst(), now())`, [CB, CB]);
+await as(B, `select public.answer_invite($1, true)`, [inbox.invites[0].id]);
+ok((await rpc(B, 'my_inbox')).invites.length === 0, '답한 초대는 사라진다');
+ok((await err(as(A, `select public.invite_friend($1, $2)`, [CA, B])))?.includes('already_joined'), '이미 함께하는 친구는 다시 초대 안 함');
+let tm = await rpc(A, 'together_members');
+ok(tm.length === 1 && tm[0].nickname === '민수' && tm[0].checked.length === 1, '함께하는 친구의 체크가 보인다');
+tm = await rpc(B, 'together_members');
+ok(tm.length === 1 && tm[0].nickname === '지연', '양쪽 모두 서로가 보인다');
+ok((await rpc(X, 'together_members')).length === 0, '남의 함께하는 도전은 안 보인다');
+
+const CO = 'cccccccc-0000-0000-0000-0000000000ff';
+await as(A, `insert into challenges (id, goal_id, action, start_date, together_id, created_at, updated_at)
+  values ($1, $2, '끝난 도전', public.today_kst() - 7, $1, now(), now())`, [CO, GA]);
+ok((await err(as(A, `select public.invite_friend($1, $2)`, [CO, B])))?.includes('challenge_over'), '7일이 지난 도전엔 초대 못 함');
+
+// 친구 끊기
+await as(A, `update challenges set deleted = true, updated_at = now() where id = $1`, [CO]);
+await as(B, `select public.remove_friend($1)`, [A]);
+ok((await rpc(A, 'friend_gardens')).length === 0 && (await rpc(B, 'friend_gardens')).length === 0, '친구를 끊으면 양쪽에서 사라진다');
+ok((await rpc(A, 'together_members')).length === 0, '친구를 끊으면 함께하는 도전에서도 안 보인다');
+ok((await err(as(B, `select public.send_cheer($1, 'cheer')`, [A])))?.includes('not_friend'), '끊은 뒤엔 응원할 수 없다');
+
+r = await db.query('select friends, cheers_sent, together_challenges from usage_summary where user_id = $1', [B]);
+ok(Number(r.rows[0].cheers_sent) === 1 && Number(r.rows[0].together_challenges) === 1, '이용 현황에 응원·함께하는 도전 수');
+await as(A, 'select public.delete_my_account()');
+r = await db.query(`select (select count(*) from cheers) + (select count(*) from invites) + (select count(*) from friendships) as n`);
+ok(Number(r.rows[0].n) === 0, '계정을 지우면 응원·초대·친구 관계도 지워진다');

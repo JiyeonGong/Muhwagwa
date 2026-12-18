@@ -21,6 +21,7 @@ export const COLUMNS: Record<SyncTable, string[]> = {
     'finished_at',
     'next_choice',
     'reminder',
+    'together_id',
     'created_at',
     'updated_at',
     'deleted',

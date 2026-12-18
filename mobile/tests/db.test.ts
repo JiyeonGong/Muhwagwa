@@ -7,7 +7,9 @@ import {
   finishChallenge,
   getActiveChallenges,
   getSetting,
+  joinTogether,
   listGoals,
+  markTogether,
   migrate,
   setCheck,
   setReminder,
@@ -159,5 +161,58 @@ describe('DB', () => {
   it('할 일이 비어 있으면 만들지 않는다', async () => {
     await expect(startChallenge(db, { goalTitle: 'A', action: '  ', startDate: '2026-12-01' })).rejects.toThrow();
     expect(await listGoals(db)).toEqual([]);
+  });
+
+  it('v4 기기에 함께하는 도전 칸을 더한다 (기록은 그대로)', async () => {
+    const old = memoryDb();
+    await migrate(old);
+    const id = await startChallenge(old, { goalTitle: 'A', action: 'a', startDate: '2026-12-01' });
+    await old.execAsync('ALTER TABLE challenges DROP COLUMN together_id; PRAGMA user_version = 4;');
+    await migrate(old);
+    expect((await getActiveChallenge(old))?.id).toBe(id);
+    expect(await markTogether(old, id)).toBe(id);
+  });
+
+  describe('친구와 함께하는 도전', () => {
+    const invite = { goalTitle: '영어', action: '문장 하나', startDate: '2026-12-17', togetherId: 'tid-1' };
+
+    it('도전을 함께하기로 표시하면 묶음 id가 생기고 다시 올린다', async () => {
+      const id = await startChallenge(db, { goalTitle: 'A', action: 'a', startDate: '2026-12-01' });
+      await db.runAsync('UPDATE challenges SET dirty = 0');
+      expect(await markTogether(db, id)).toBe(id);
+      expect(await markTogether(db, id)).toBe(id);
+      expect((await getActiveChallenge(db))?.togetherId).toBe(id);
+      expect((await db.getFirstAsync<{ dirty: number }>('SELECT dirty FROM challenges'))?.dirty).toBe(1);
+    });
+
+    it('초대를 받으면 같은 할 일·시작일로 새 목표에 도전을 시작한다', async () => {
+      const id = await joinTogether(db, invite);
+      expect(await getActiveChallenge(db)).toMatchObject({
+        id,
+        goalTitle: '영어',
+        action: '문장 하나',
+        startDate: '2026-12-17',
+        togetherId: 'tid-1',
+      });
+      // 두 번 눌러도 하나만
+      expect(await joinTogether(db, invite)).toBe(id);
+      expect(await getActiveChallenges(db)).toHaveLength(1);
+    });
+
+    it('같은 이름의 쉬는 목표가 있으면 거기에 심고, 진행 중이면 새 목표를 만든다', async () => {
+      const first = await startChallenge(db, { goalTitle: '영어', action: 'x', startDate: '2026-12-01' });
+      await finishChallenge(db, first, 'rest');
+      await joinTogether(db, invite);
+      expect(await listGoals(db)).toHaveLength(1);
+
+      await joinTogether(db, { ...invite, togetherId: 'tid-2' });
+      expect((await listGoals(db)).map((g) => g.title)).toEqual(['영어', '영어']);
+      expect(await getActiveChallenges(db)).toHaveLength(2);
+    });
+
+    it('이미 3개를 하고 있으면 받을 수 없다', async () => {
+      for (const t of ['A', 'B', 'C']) await startChallenge(db, { goalTitle: t, action: t, startDate: '2026-12-01' });
+      await expect(joinTogether(db, invite)).rejects.toBeInstanceOf(ActiveLimitError);
+    });
   });
 });

@@ -19,7 +19,7 @@ export type Db = {
 };
 
 export const DATABASE_NAME = 'muhwagwa.db';
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 /** 동시에 진행할 수 있는 7일 도전 수 */
 export const MAX_ACTIVE = 3;
 
@@ -67,9 +67,19 @@ export async function migrate(db: Db): Promise<void> {
   const version = row?.user_version ?? 0;
   if (version >= SCHEMA_VERSION) return;
   if (version === 0) {
-    await db.execAsync(TABLES_V4 + `PRAGMA user_version = ${SCHEMA_VERSION};`);
+    await db.execAsync(TABLES_V4 + V5 + `PRAGMA user_version = ${SCHEMA_VERSION};`);
     return;
   }
+  if (version < 4) await migrateToV4(db);
+  // v5: 친구와 함께하는 도전 (같은 together_id끼리 서로의 체크를 본다)
+  await db.execAsync(V5 + `PRAGMA user_version = ${SCHEMA_VERSION};`);
+}
+
+const V5 = 'ALTER TABLE challenges ADD COLUMN together_id TEXT;';
+
+async function migrateToV4(db: Db): Promise<void> {
+  const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  const version = row?.user_version ?? 0;
   // v1~v3 (숫자 id)를 먼저 v3 모양으로 맞춘 뒤 v4(UUID + 동기화 칸)로 옮긴다
   if (version < 2) await db.execAsync('ALTER TABLE challenges ADD COLUMN reminder TEXT');
   await db.withTransactionAsync(async () => {
@@ -142,7 +152,7 @@ export async function migrate(db: Db): Promise<void> {
       DROP TABLE checkins_v3;
       DROP TABLE challenges_v3;
       DROP TABLE goals_v3;
-      PRAGMA user_version = ${SCHEMA_VERSION};
+      PRAGMA user_version = 4;
     `);
   });
 }
@@ -159,6 +169,8 @@ export type Challenge = {
   finishedAt: string | null;
   /** 매일 알림 시간 'HH:MM', 없으면 null */
   reminder: string | null;
+  /** 친구와 함께하는 도전이면 그 묶음 id */
+  togetherId: string | null;
   checkedDates: DateKey[];
 };
 
@@ -179,10 +191,12 @@ type ChallengeRow = {
   start_date: string;
   finished_at: string | null;
   reminder: string | null;
+  together_id: string | null;
 };
 
 const CHALLENGE_SELECT = `
-  SELECT c.id, c.goal_id, g.title AS goal_title, c.action, c.cue, c.start_date, c.finished_at, c.reminder
+  SELECT c.id, c.goal_id, g.title AS goal_title, c.action, c.cue, c.start_date, c.finished_at, c.reminder,
+    c.together_id
   FROM challenges c JOIN goals g ON g.id = c.goal_id AND g.deleted = 0
   WHERE c.deleted = 0`;
 
@@ -200,6 +214,7 @@ async function withCheckins(db: Db, row: ChallengeRow): Promise<Challenge> {
     startDate: row.start_date,
     finishedAt: row.finished_at,
     reminder: row.reminder,
+    togetherId: row.together_id,
     checkedDates: dates.map((d) => d.date),
   };
 }
@@ -254,6 +269,8 @@ export type NewChallenge = {
   cue?: string | null;
   reminder?: string | null;
   startDate: DateKey;
+  /** 친구와 함께하는 도전에 들어갈 때 */
+  togetherId?: string | null;
 };
 
 export class ActiveLimitError extends Error {
@@ -307,14 +324,15 @@ export async function startChallenge(db: Db, input: NewChallenge, now = new Date
       goalId,
     );
     await db.runAsync(
-      `INSERT INTO challenges (id, goal_id, action, cue, start_date, reminder, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO challenges (id, goal_id, action, cue, start_date, reminder, together_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       challengeId,
       goalId,
       action,
       cue,
       input.startDate,
       input.reminder ?? null,
+      input.togetherId ?? null,
       at,
       at,
     );
@@ -364,6 +382,53 @@ export async function finishChallenge(
     choice,
     at,
     challengeId,
+  );
+}
+
+// 친구와 함께하는 도전 ---------------------------------------------------------
+
+/** 이 도전을 친구와 함께하는 도전으로 표시한다 (이미 묶음이 있으면 그대로). 묶음 id를 돌려준다. */
+export async function markTogether(db: Db, challengeId: string, now = new Date()): Promise<string> {
+  await db.runAsync(
+    'UPDATE challenges SET together_id = id, updated_at = ?, dirty = 1 WHERE id = ? AND together_id IS NULL',
+    now.toISOString(),
+    challengeId,
+  );
+  const row = await db.getFirstAsync<{ together_id: string }>(
+    'SELECT together_id FROM challenges WHERE id = ?',
+    challengeId,
+  );
+  if (!row) throw new Error('challenge not found');
+  return row.together_id;
+}
+
+export type TogetherInvite = { goalTitle: string; action: string; startDate: DateKey; togetherId: string };
+
+/**
+ * 친구의 초대를 받아 같은 할 일·같은 시작일로 7일 도전을 시작한다.
+ * 이미 들어가 있으면 그 도전을 돌려준다. 같은 이름의 쉬는 목표가 있으면 거기에 심고, 없으면 새 목표를 만든다.
+ */
+export async function joinTogether(db: Db, invite: TogetherInvite, now = new Date()): Promise<string> {
+  const joined = await db.getFirstAsync<{ id: string }>(
+    'SELECT id FROM challenges WHERE together_id = ? AND deleted = 0',
+    invite.togetherId,
+  );
+  if (joined) return joined.id;
+  const idle = await db.getFirstAsync<{ id: string }>(
+    `SELECT g.id FROM goals g WHERE g.deleted = 0 AND g.title = ?
+       AND NOT EXISTS (SELECT 1 FROM challenges c WHERE c.goal_id = g.id AND c.deleted = 0 AND c.finished_at IS NULL)
+     ORDER BY g.created_at LIMIT 1`,
+    invite.goalTitle.trim(),
+  );
+  return startChallenge(
+    db,
+    {
+      ...(idle ? { goalId: idle.id } : { goalTitle: invite.goalTitle }),
+      action: invite.action,
+      startDate: invite.startDate,
+      togetherId: invite.togetherId,
+    },
+    now,
   );
 }
 

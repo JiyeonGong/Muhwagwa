@@ -6,12 +6,12 @@ import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } 
 
 import { Fig } from '@/components/Fig';
 import { Body, Button, Paper, Title } from '@/components/ui';
-import { SignInCanceled, signInWithApple, useAuth } from '@/data/auth';
+import { SignInCanceled, signInForDev, signInWithApple, useAuth } from '@/data/auth';
 import { PRIVACY_URL } from '@/links';
 import { color, font } from '@/theme';
 
 const CONSENT = [
-  ['모으는 정보', 'Apple 계정 식별 정보, 이메일(Apple이 가린 주소일 수 있어요), 이름(선택), 내가 적은 목표·할 일·체크 기록·알림 시간'],
+  ['모으는 정보', 'Apple 계정 식별 정보, 이메일(Apple이 가린 주소일 수 있어요), 이름(선택), 내가 적은 목표·할 일·체크 기록·알림 시간, 친구 기능을 쓰면 별명·친구 목록·응원'],
   ['쓰는 곳', '로그인, 기록 백업과 여러 기기 동기화, 친구 기능, 더 나은 앱을 위한 이용 현황 확인'],
   ['보관 기간', '탈퇴하면 바로 지워요'],
   ['동의하지 않으면', '동의하지 않을 수 있지만, 이 경우 앱을 쓸 수 없어요'],
@@ -35,10 +35,10 @@ export default function LoginScreen() {
     if (auth.ready && (auth.session || !auth.configured)) router.replace('/');
   }, [auth]);
 
-  const signIn = async () => {
+  const signIn = async (dev = false) => {
     setBusy(true);
     try {
-      await signInWithApple(db, new Date());
+      await (dev ? signInForDev(db, new Date()) : signInWithApple(db, new Date()));
       router.replace('/');
     } catch (e) {
       if (!(e instanceof SignInCanceled)) {
@@ -98,7 +98,7 @@ export default function LoginScreen() {
               buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
               cornerRadius={28}
               style={styles.apple}
-              onPress={signIn}
+              onPress={() => signIn()}
             />
           </View>
         )}
@@ -106,6 +106,14 @@ export default function LoginScreen() {
           <Body muted style={[styles.center, styles.small]}>
             동의에 체크하면 시작할 수 있어요
           </Body>
+        ) : null}
+        {__DEV__ ? (
+          <Button
+            label="(개발용) Apple 없이 들어가기"
+            variant="text"
+            disabled={!agreed || busy}
+            onPress={() => signIn(true)}
+          />
         ) : null}
       </View>
     </Paper>

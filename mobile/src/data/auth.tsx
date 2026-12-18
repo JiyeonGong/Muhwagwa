@@ -108,6 +108,22 @@ export async function signInWithApple(db: Db, consentedAt: Date): Promise<void> 
   await requestSync(db);
 }
 
+/**
+ * 개발용: Apple 없이 익명 계정으로 들어간다 (Apple 개발자 프로그램 가입 전 서버·친구 기능 시험용).
+ * Supabase 대시보드에서 익명 로그인(Anonymous sign-ins)을 켜야 한다. 출시 전엔 끈다.
+ */
+export async function signInForDev(db: Db, consentedAt: Date): Promise<void> {
+  if (!supabase) throw new Error('서버 설정이 없어요');
+  const { data, error } = await supabase.auth.signInAnonymously();
+  if (error) throw error;
+  if (data.user) {
+    await supabase
+      .from('profiles')
+      .upsert({ id: data.user.id, consented_at: consentedAt.toISOString() }, { onConflict: 'id' });
+  }
+  await requestSync(db);
+}
+
 /** 로그아웃: 남은 기록을 올린 뒤 이 기기의 기록을 지운다. */
 export async function signOut(db: Db): Promise<void> {
   if (!supabase) return;

@@ -32,6 +32,8 @@ export default function RootLayout() {
         <Stack.Screen name="new" options={{ presentation: 'modal' }} />
         <Stack.Screen name="reminder" options={{ presentation: 'modal' }} />
         <Stack.Screen name="review/[id]" options={{ gestureEnabled: false }} />
+        <Stack.Screen name="friend/[id]" />
+        <Stack.Screen name="together" options={{ presentation: 'modal' }} />
       </Stack>
       </AuthProvider>
     </SQLiteProvider>
