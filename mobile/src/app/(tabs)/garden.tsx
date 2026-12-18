@@ -5,7 +5,7 @@ import { Image, Linking, StyleSheet, View } from 'react-native';
 
 import { Fig, RIPE_FIG } from '@/components/Fig';
 import { Body, Button, Paper, Title } from '@/components/ui';
-import { type GoalSummary, listGoals } from '@/data/db';
+import { type GoalSummary, listGoals, MAX_ACTIVE } from '@/data/db';
 import { useReload } from '@/data/useReload';
 import { progressOf, toDateKey } from '@/domain/challenge';
 import { color, font } from '@/theme';
@@ -22,7 +22,7 @@ export default function GardenScreen() {
   useReload(load);
 
   const today = toDateKey(new Date());
-  const anyActive = goals?.some((g) => g.active) ?? false;
+  const activeCount = goals?.filter((g) => g.active).length ?? 0;
 
   return (
     <Paper scroll>
@@ -66,7 +66,7 @@ export default function GardenScreen() {
                 {g.fruitCount > shown ? <Body muted style={styles.more}>+{g.fruitCount - shown}</Body> : null}
               </View>
             ) : null}
-            {!g.active && !anyActive ? (
+            {!g.active && activeCount < MAX_ACTIVE ? (
               <Button
                 label="이 목표로 다시 시작하기"
                 variant="soft"

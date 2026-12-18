@@ -104,7 +104,7 @@ export function Chip({ label, selected, onPress }: { label: string; selected?: b
 }
 
 /** 오늘 할 일을 마친 상태. 버튼 자리에 놓여 살짝 커지며 나타난다. */
-export function DoneBadge({ label, note }: { label: string; note?: string }) {
+export function DoneBadge({ label, note, compact }: { label: string; note?: string; compact?: boolean }) {
   const [pop] = useState(() => new Animated.Value(0.85));
   useEffect(() => {
     Animated.spring(pop, { toValue: 1, friction: 5, tension: 140, useNativeDriver: true }).start();
@@ -113,7 +113,7 @@ export function DoneBadge({ label, note }: { label: string; note?: string }) {
     <Animated.View
       accessible
       accessibilityLabel={note ? `${label}. ${note}` : label}
-      style={[styles.done, { transform: [{ scale: pop }] }]}
+      style={[styles.done, compact && styles.doneCompact, { transform: [{ scale: pop }] }]}
     >
       <View style={styles.doneCheck}>
         <Text style={styles.doneCheckMark}>✓</Text>
@@ -126,36 +126,71 @@ export function DoneBadge({ label, note }: { label: string; note?: string }) {
   );
 }
 
-/** 7일 진행 점. 한 날은 보랏빛 물감, 오늘은 테두리, 지난 빈 날은 흐린 종이색. */
-export function DayDots({ days, size = 34 }: { days: DayState[]; size?: number }) {
+function dayLabel(d: DayState): string {
+  const [, m, day] = d.date.split('-').map(Number);
+  const when = d.isToday ? '오늘' : `${m}월 ${day}일`;
+  return `${when}, ${d.checked ? '했어요' : d.isFuture ? '아직 오지 않은 날' : '안 했어요'}`;
+}
+
+/**
+ * 7일 진행 점. 한 날은 보랏빛 물감, 오늘은 테두리, 아직 오지 않은 날은 흐리게.
+ * onToggle을 주면 오늘과 지난날 점을 눌러 고칠 수 있다.
+ */
+export function DayDots({
+  days,
+  size = 34,
+  onToggle,
+}: {
+  days: DayState[];
+  size?: number;
+  onToggle?: (date: string, checked: boolean) => void;
+}) {
   const done = days.filter((d) => d.checked).length;
   return (
     <View
-      accessible
+      accessible={!onToggle}
       accessibilityLabel={`7일 중 ${done}일 했어요`}
-      style={styles.dots}
+      style={[styles.dots, { gap: Math.round(size * 0.24) }]}
     >
-      {days.map((d) => (
-        <View
-          key={d.date}
-          style={[
-            styles.dot,
-            { width: size, height: size, borderRadius: size / 2 },
-            d.checked ? styles.dotOn : styles.dotOff,
-            d.isFuture && styles.dotFuture,
-            d.isToday && styles.dotToday,
-          ]}
-        >
-          {d.checked ? (
-            <View
-              style={[
-                styles.dotShine,
-                { width: size * 0.42, height: size * 0.42, borderRadius: size * 0.21 },
-              ]}
-            />
-          ) : null}
-        </View>
-      ))}
+      {days.map((d) => {
+        const dot = (
+          <View
+            style={[
+              styles.dot,
+              { width: size, height: size, borderRadius: size / 2 },
+              d.checked ? styles.dotOn : styles.dotOff,
+              d.isFuture && styles.dotFuture,
+              d.isToday && styles.dotToday,
+            ]}
+          >
+            {d.checked ? (
+              <View
+                style={[
+                  styles.dotShine,
+                  { width: size * 0.42, height: size * 0.42, borderRadius: size * 0.21 },
+                ]}
+              />
+            ) : null}
+          </View>
+        );
+        if (!onToggle || d.isFuture) {
+          return <View key={d.date}>{dot}</View>;
+        }
+        return (
+          <Pressable
+            key={d.date}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: d.checked }}
+            accessibilityLabel={dayLabel(d)}
+            accessibilityHint="눌러서 고쳐요"
+            hitSlop={Math.max(4, Math.round((44 - size) / 2))}
+            onPress={() => onToggle(d.date, !d.checked)}
+            style={({ pressed }) => pressed && styles.pressed}
+          >
+            {dot}
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -210,6 +245,7 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 20,
   },
+  doneCompact: { minHeight: 48, borderRadius: 24, gap: 10, paddingHorizontal: 14 },
   doneCheck: {
     width: 30,
     height: 30,
@@ -221,7 +257,7 @@ const styles = StyleSheet.create({
   doneCheckMark: { color: color.white, fontSize: 16, fontWeight: '700' },
   doneLabel: { fontFamily: font.body, fontSize: 17, fontWeight: '700', color: color.plumDeep },
   doneNote: { fontFamily: font.body, fontSize: 12, color: color.muted, marginTop: 1 },
-  dots: { flexDirection: 'row', gap: 8, justifyContent: 'center' },
+  dots: { flexDirection: 'row', justifyContent: 'center' },
   dot: { alignItems: 'flex-start', justifyContent: 'flex-start' },
   dotOn: { backgroundColor: color.dot },
   dotOff: { backgroundColor: color.dotEmpty },

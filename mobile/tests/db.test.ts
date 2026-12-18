@@ -5,12 +5,15 @@ import { DatabaseSync } from 'node:sqlite';
 
 import {
   type Db,
+  ActiveLimitError,
   finishChallenge,
-  getActiveChallenge,
+  getActiveChallenges,
+  getSetting,
   listGoals,
   migrate,
   setCheck,
   setReminder,
+  setSetting,
   startChallenge,
 } from '@/data/db';
 
@@ -42,6 +45,10 @@ function memoryDb(): Db {
       }
     },
   };
+}
+
+async function getActiveChallenge(db: Db) {
+  return (await getActiveChallenges(db))[0] ?? null;
 }
 
 describe('DB', () => {
@@ -82,14 +89,34 @@ describe('DB', () => {
     expect(g.active?.id).toBe(second);
   });
 
-  it('새 도전을 시작하면 진행 중이던 도전은 끝난다 (한 번에 하나)', async () => {
+  it('다른 목표는 동시에 진행하고, 같은 목표는 새 도전으로 이어 간다', async () => {
     const a = await startChallenge(db, { goalTitle: 'A', action: 'a', startDate: '2026-12-01' });
     const b = await startChallenge(db, { goalTitle: 'B', action: 'b', startDate: '2026-12-02' });
-    expect((await getActiveChallenge(db))?.id).toBe(b);
-    const goals = await listGoals(db);
-    expect(goals.map((g) => g.title)).toEqual(['B', 'A']);
-    expect(goals.find((g) => g.title === 'A')).toMatchObject({ fruitCount: 1, active: null });
-    expect(a).not.toBe(b);
+    expect((await getActiveChallenges(db)).map((c) => c.id)).toEqual([a, b]);
+
+    const goalA = (await listGoals(db)).find((g) => g.title === 'A')!;
+    const a2 = await startChallenge(db, { goalId: goalA.id, action: 'a2', startDate: '2026-12-08' });
+    expect((await getActiveChallenges(db)).map((c) => c.id)).toEqual([b, a2]);
+    expect((await listGoals(db)).find((g) => g.title === 'A')).toMatchObject({ fruitCount: 1 });
+  });
+
+  it('동시에 3개까지만 진행한다', async () => {
+    for (const t of ['A', 'B', 'C']) await startChallenge(db, { goalTitle: t, action: t, startDate: '2026-12-01' });
+    await expect(startChallenge(db, { goalTitle: 'D', action: 'd', startDate: '2026-12-01' })).rejects.toBeInstanceOf(
+      ActiveLimitError,
+    );
+    expect((await listGoals(db)).map((g) => g.title)).not.toContain('D'); // 목표도 만들어지지 않는다
+    // 진행 중인 목표로 새 도전을 이어 가는 건 된다
+    const goalA = (await listGoals(db)).find((g) => g.title === 'A')!;
+    await startChallenge(db, { goalId: goalA.id, action: 'a2', startDate: '2026-12-08' });
+    expect(await getActiveChallenges(db)).toHaveLength(3);
+  });
+
+  it('설정 값을 저장한다', async () => {
+    expect(await getSetting(db, 'onboarded')).toBeNull();
+    await setSetting(db, 'onboarded', '1');
+    await setSetting(db, 'onboarded', '2');
+    expect(await getSetting(db, 'onboarded')).toBe('2');
   });
 
   it('알림 시간을 저장하고 바꾼다', async () => {
@@ -99,7 +126,7 @@ describe('DB', () => {
     expect((await getActiveChallenge(db))?.reminder).toBeNull();
   });
 
-  it('v1 DB에 알림 칸을 더한다', async () => {
+  it('v1 DB를 최신으로 올린다 (알림 칸, 설정 표)', async () => {
     const old = memoryDb();
     await old.execAsync(
       "CREATE TABLE goals (id INTEGER PRIMARY KEY, title TEXT, created_at TEXT); CREATE TABLE challenges (id INTEGER PRIMARY KEY, goal_id INTEGER, action TEXT, cue TEXT, start_date TEXT, finished_at TEXT, next_choice TEXT); CREATE TABLE checkins (challenge_id INTEGER, date TEXT); PRAGMA user_version = 1;",
@@ -107,6 +134,8 @@ describe('DB', () => {
     await migrate(old);
     await startChallenge(old, { goalTitle: 'A', action: 'a', reminder: '08:00', startDate: '2026-12-01' });
     expect((await getActiveChallenge(old))?.reminder).toBe('08:00');
+    await setSetting(old, 'k', 'v');
+    expect(await getSetting(old, 'k')).toBe('v');
   });
 
   it('할 일이 비어 있으면 만들지 않는다', async () => {

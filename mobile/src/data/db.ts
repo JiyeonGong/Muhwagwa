@@ -14,18 +14,25 @@ export type Db = {
 };
 
 export const DATABASE_NAME = 'muhwagwa.db';
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
+/** 동시에 진행할 수 있는 7일 도전 수 */
+export const MAX_ACTIVE = 3;
+
+const SETTINGS_TABLE = 'CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)';
 
 export async function migrate(db: Db): Promise<void> {
   await db.execAsync('PRAGMA foreign_keys = ON');
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
   const version = row?.user_version ?? 0;
   if (version >= SCHEMA_VERSION) return;
-  if (version === 1) {
-    // v2: 알림 시간
-    await db.execAsync(`ALTER TABLE challenges ADD COLUMN reminder TEXT; PRAGMA user_version = ${SCHEMA_VERSION};`);
+  if (version >= 1) {
+    // 기존 DB를 한 단계씩 올린다
+    if (version < 2) await db.execAsync('ALTER TABLE challenges ADD COLUMN reminder TEXT');
+    if (version < 3) await db.execAsync(SETTINGS_TABLE);
+    await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     return;
   }
+  await db.execAsync(SETTINGS_TABLE);
   await db.execAsync(`
     CREATE TABLE IF NOT EXISTS goals (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -108,12 +115,12 @@ async function withCheckins(db: Db, row: ChallengeRow): Promise<Challenge> {
   };
 }
 
-/** 진행 중인 도전 (한 번에 하나만) */
-export async function getActiveChallenge(db: Db): Promise<Challenge | null> {
-  const row = await db.getFirstAsync<ChallengeRow>(
-    `${CHALLENGE_SELECT} WHERE c.finished_at IS NULL ORDER BY c.id DESC LIMIT 1`,
+/** 진행 중인 도전들 (최대 MAX_ACTIVE개, 먼저 시작한 순) */
+export async function getActiveChallenges(db: Db): Promise<Challenge[]> {
+  const rows = await db.getAllAsync<ChallengeRow>(
+    `${CHALLENGE_SELECT} WHERE c.finished_at IS NULL ORDER BY c.id`,
   );
-  return row ? withCheckins(db, row) : null;
+  return Promise.all(rows.map((row) => withCheckins(db, row)));
 }
 
 export async function getChallenge(db: Db, id: number): Promise<Challenge | null> {
@@ -136,14 +143,14 @@ export async function listGoals(db: Db): Promise<GoalSummary[]> {
       (SELECT COALESCE(MAX(c.id), 0) FROM challenges c WHERE c.goal_id = g.id) AS last_used
     FROM goals g
     ORDER BY last_used DESC, g.id DESC`);
-  const active = await getActiveChallenge(db);
+  const active = await getActiveChallenges(db);
   return rows.map((r) => ({
     id: r.id,
     title: r.title,
     createdAt: r.created_at,
     fruitCount: r.fruit_count,
     totalChecks: r.total_checks,
-    active: active?.goalId === r.id ? active : null,
+    active: active.find((c) => c.goalId === r.id) ?? null,
   }));
 }
 
@@ -157,7 +164,17 @@ export type NewChallenge = {
   startDate: DateKey;
 };
 
-/** 새 7일 도전을 시작한다. 진행 중이던 도전이 있으면 먼저 끝낸다. */
+export class ActiveLimitError extends Error {
+  constructor() {
+    super(`최대 ${MAX_ACTIVE}개까지 동시에 할 수 있어요`);
+  }
+}
+
+/**
+ * 새 7일 도전을 시작한다.
+ * 같은 목표에 진행 중인 도전이 있으면 그것을 끝내고 이어 간다.
+ * 다른 목표까지 합쳐 MAX_ACTIVE개가 넘으면 ActiveLimitError.
+ */
 export async function startChallenge(db: Db, input: NewChallenge, now = new Date()): Promise<number> {
   const action = input.action.trim();
   const cue = input.cue?.trim() || null;
@@ -175,9 +192,15 @@ export async function startChallenge(db: Db, input: NewChallenge, now = new Date
       );
       goalId = res.lastInsertRowId;
     }
+    const others = await db.getFirstAsync<{ n: number }>(
+      'SELECT COUNT(*) AS n FROM challenges WHERE finished_at IS NULL AND goal_id != ?',
+      goalId,
+    );
+    if ((others?.n ?? 0) >= MAX_ACTIVE) throw new ActiveLimitError();
     await db.runAsync(
-      'UPDATE challenges SET finished_at = ? WHERE finished_at IS NULL',
+      'UPDATE challenges SET finished_at = ? WHERE finished_at IS NULL AND goal_id = ?',
       now.toISOString(),
+      goalId,
     );
     const res = await db.runAsync(
       'INSERT INTO challenges (goal_id, action, cue, start_date, reminder) VALUES (?, ?, ?, ?, ?)',
@@ -219,8 +242,24 @@ export async function finishChallenge(
   );
 }
 
-/** 개발용: 진행 중인 도전을 하루 앞당겨 다음 날처럼 보이게 한다. */
-export async function devShiftOneDay(db: Db, challengeId: number): Promise<void> {
+/** 첫 안내를 본 시각 */
+export const ONBOARDED_KEY = 'onboarded';
+
+export async function getSetting(db: Db, key: string): Promise<string | null> {
+  const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM settings WHERE key = ?', key);
+  return row?.value ?? null;
+}
+
+export async function setSetting(db: Db, key: string, value: string): Promise<void> {
+  await db.runAsync('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', key, value);
+}
+
+/** 개발용: 진행 중인 도전을 모두 하루 앞당겨 다음 날처럼 보이게 한다. */
+export async function devShiftAllOneDay(db: Db): Promise<void> {
+  for (const c of await getActiveChallenges(db)) await devShiftOneDay(db, c.id);
+}
+
+async function devShiftOneDay(db: Db, challengeId: number): Promise<void> {
   const row = await db.getFirstAsync<{ start_date: string }>(
     'SELECT start_date FROM challenges WHERE id = ?',
     challengeId,

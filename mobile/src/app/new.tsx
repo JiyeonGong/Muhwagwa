@@ -2,11 +2,11 @@ import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
 
 import { ReminderPicker } from '@/components/ReminderPicker';
 import { Body, Button, Chip, Paper, Title } from '@/components/ui';
-import { type Goal, listGoals, startChallenge } from '@/data/db';
+import { ActiveLimitError, type GoalSummary, listGoals, MAX_ACTIVE, startChallenge } from '@/data/db';
 import { toDateKey } from '@/domain/challenge';
 import { formatTime } from '@/domain/reminder';
 import { color, font } from '@/theme';
@@ -26,7 +26,7 @@ export default function NewChallengeScreen() {
   const presetGoalId = params.goalId ? Number(params.goalId) : undefined;
 
   const [step, setStep] = useState(presetGoalId ? 2 : 1);
-  const [goals, setGoals] = useState<Goal[]>([]);
+  const [goals, setGoals] = useState<GoalSummary[] | null>(null);
   const [goalId, setGoalId] = useState<number | undefined>(presetGoalId);
   const [goalTitle, setGoalTitle] = useState('');
   const [action, setAction] = useState(params.action ?? '');
@@ -38,7 +38,12 @@ export default function NewChallengeScreen() {
     listGoals(db).then(setGoals);
   }, [db]);
 
-  const goalName = goalId != null ? goals.find((g) => g.id === goalId)?.title : goalTitle.trim();
+  const allGoals = goals ?? [];
+  // 이미 진행 중인 목표는 고를 수 없다 (같은 목표의 도전은 하나씩)
+  const pickable = allGoals.filter((g) => !g.active || g.id === presetGoalId);
+  const activeCount = allGoals.filter((g) => g.active).length;
+  const full = goals !== null && presetGoalId == null && activeCount >= MAX_ACTIVE;
+  const goalName = goalId != null ? allGoals.find((g) => g.id === goalId)?.title : goalTitle.trim();
   const canNext = step === 1 ? !!goalName : step === 2 ? !!action.trim() : true;
 
   const next = async () => {
@@ -47,19 +52,39 @@ export default function NewChallengeScreen() {
       return;
     }
     setSaving(true);
-    await startChallenge(db, {
-      goalId,
-      goalTitle,
-      action,
-      cue,
-      reminder,
-      startDate: toDateKey(new Date()),
-    });
+    try {
+      await startChallenge(db, {
+        goalId,
+        goalTitle,
+        action,
+        cue,
+        reminder,
+        startDate: toDateKey(new Date()),
+      });
+    } catch (e) {
+      setSaving(false);
+      if (e instanceof ActiveLimitError) {
+        Alert.alert('지금은 3개를 키우고 있어요', '하나를 마치면 새 목표를 시작할 수 있어요.');
+        return;
+      }
+      throw e;
+    }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     router.dismissTo('/');
   };
 
   const back = () => (step > 1 ? setStep(step - 1) : router.back());
+
+  if (full) {
+    return (
+      <Paper footer={<Button label="닫기" onPress={() => router.back()} />}>
+        <Title style={styles.fullTitle}>지금은 {MAX_ACTIVE}개를 키우고 있어요</Title>
+        <Body muted style={styles.help}>
+          한 번에 너무 많으면 매일 하기 힘들어져요. 지금 하는 도전 하나를 마치면 새 목표를 시작할 수 있어요.
+        </Body>
+      </Paper>
+    );
+  }
 
   return (
     <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -86,9 +111,9 @@ export default function NewChallengeScreen() {
             <Body muted style={styles.help}>
               크고 막연해도 괜찮아요. 방향만 정해요.
             </Body>
-            {goals.length > 0 ? (
+            {pickable.length > 0 ? (
               <View style={styles.chips}>
-                {goals.map((g) => (
+                {pickable.map((g) => (
                   <Chip
                     key={g.id}
                     label={g.title}
@@ -107,7 +132,7 @@ export default function NewChallengeScreen() {
                 setGoalTitle(t);
                 setGoalId(undefined);
               }}
-              placeholder={goals.length > 0 ? '새 목표 적기' : '예: 영어로 말하기'}
+              placeholder={pickable.length > 0 ? '새 목표 적기' : '예: 영어로 말하기'}
               placeholderTextColor={color.muted}
               style={styles.input}
               maxLength={40}
@@ -190,6 +215,7 @@ export default function NewChallengeScreen() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   step: { fontSize: 13, marginTop: 8, marginBottom: 4 },
+  fullTitle: { marginTop: 40 },
   help: { marginTop: 6, marginBottom: 20 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 12 },
   input: {
