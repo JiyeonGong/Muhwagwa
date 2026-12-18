@@ -15,7 +15,7 @@ await db.exec(`
   grant execute on function auth.uid() to anon, authenticated;
   alter default privileges in schema public grant all on tables to anon, authenticated;
 `);
-for (const f of ['20261218000000_init.sql', '20261218000100_apple_tokens.sql', '20261219000000_friends.sql'])
+for (const f of ['20261218000000_init.sql', '20261218000100_apple_tokens.sql', '20261219000000_friends.sql', '20261219000100_friend_code_grant.sql', '20261219000200_search_path.sql'])
   await db.exec(readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
 ok(true, '마이그레이션 실행');
 
@@ -72,6 +72,8 @@ const A = '33333333-3333-3333-3333-333333333333', B = '44444444-4444-4444-4444-4
 await db.exec(`insert into auth.users (id) values ('${A}'), ('${B}'), ('${X}')`);
 const rpc = async (u, fn, args = '') => (await as(u, `select public.${fn}(${args}) as v`)).rows[0].v;
 
+r = await err(as(A, `insert into profiles (id, consented_at) values ($1, now()) on conflict (id) do update set consented_at = excluded.consented_at`, [A]));
+ok(r === null, '가입 때 앱이 프로필(동의 시각)을 직접 만들 수 있다');
 const pa = await rpc(A, 'my_friend_profile');
 ok(/^[A-HJ-NP-Z2-9]{6}$/.test(pa.friend_code) && pa.nickname === null, '처음 부르면 6자리 친구 코드가 생긴다');
 await as(A, `update profiles set nickname = '지연' where id = $1`, [A]);
