@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { Image, Linking, StyleSheet, View } from 'react-native';
 
 import { Fig, RIPE_FIG } from '@/components/Fig';
 import { Body, Button, Paper, Title } from '@/components/ui';
@@ -11,6 +11,7 @@ import { progressOf, toDateKey } from '@/domain/challenge';
 import { color, font } from '@/theme';
 
 const MAX_FRUITS_SHOWN = 14;
+const PRIVACY_URL = 'https://github.com/JiyeonGong/Muhwagwa/blob/main/docs/privacy.md';
 
 export default function GardenScreen() {
   const db = useSQLiteContext();
@@ -75,6 +76,13 @@ export default function GardenScreen() {
           </View>
         );
       })}
+
+      <Button
+        label="개인정보 처리방침"
+        variant="text"
+        style={styles.privacy}
+        onPress={() => Linking.openURL(PRIVACY_URL)}
+      />
     </Paper>
   );
 }
@@ -100,4 +108,5 @@ const styles = StyleSheet.create({
   fruits: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 2 },
   fruit: { width: 30, height: 30 },
   more: { fontSize: 13, marginLeft: 4 },
+  privacy: { marginTop: 32 },
 });

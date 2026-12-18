@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import {
+  Animated,
   Image,
   Pressable,
   type PressableProps,
@@ -102,6 +103,29 @@ export function Chip({ label, selected, onPress }: { label: string; selected?: b
   );
 }
 
+/** 오늘 할 일을 마친 상태. 버튼 자리에 놓여 살짝 커지며 나타난다. */
+export function DoneBadge({ label, note }: { label: string; note?: string }) {
+  const [pop] = useState(() => new Animated.Value(0.85));
+  useEffect(() => {
+    Animated.spring(pop, { toValue: 1, friction: 5, tension: 140, useNativeDriver: true }).start();
+  }, [pop]);
+  return (
+    <Animated.View
+      accessible
+      accessibilityLabel={note ? `${label}. ${note}` : label}
+      style={[styles.done, { transform: [{ scale: pop }] }]}
+    >
+      <View style={styles.doneCheck}>
+        <Text style={styles.doneCheckMark}>✓</Text>
+      </View>
+      <View>
+        <Text style={styles.doneLabel}>{label}</Text>
+        {note ? <Text style={styles.doneNote}>{note}</Text> : null}
+      </View>
+    </Animated.View>
+  );
+}
+
 /** 7일 진행 점. 한 날은 보랏빛 물감, 오늘은 테두리, 지난 빈 날은 흐린 종이색. */
 export function DayDots({ days, size = 34 }: { days: DayState[]; size?: number }) {
   const done = days.filter((d) => d.checked).length;
@@ -174,6 +198,29 @@ const styles = StyleSheet.create({
   chipOn: { borderColor: color.plumLine, backgroundColor: color.plumSoft },
   chipLabel: { fontFamily: font.body, fontSize: 14, color: color.ink },
   chipLabelOn: { color: color.plumDeep, fontWeight: '700' },
+  done: {
+    minHeight: 60,
+    borderRadius: 30,
+    borderWidth: 1.5,
+    borderColor: color.plumLine,
+    backgroundColor: color.plumSoft,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    paddingHorizontal: 20,
+  },
+  doneCheck: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: color.plum,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  doneCheckMark: { color: color.white, fontSize: 16, fontWeight: '700' },
+  doneLabel: { fontFamily: font.body, fontSize: 17, fontWeight: '700', color: color.plumDeep },
+  doneNote: { fontFamily: font.body, fontSize: 12, color: color.muted, marginTop: 1 },
   dots: { flexDirection: 'row', gap: 8, justifyContent: 'center' },
   dot: { alignItems: 'flex-start', justifyContent: 'flex-start' },
   dotOn: { backgroundColor: color.dot },

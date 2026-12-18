@@ -5,7 +5,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Fig } from '@/components/Fig';
-import { Body, Button, DayDots, Paper, Title } from '@/components/ui';
+import { Body, Button, DayDots, DoneBadge, Paper, Title } from '@/components/ui';
 import { type Challenge, devShiftOneDay, getActiveChallenge, setCheck } from '@/data/db';
 import { syncReminders } from '@/data/reminders';
 import { useReload } from '@/data/useReload';
@@ -43,11 +43,13 @@ export default function TodayScreen() {
 
   return (
     <Paper
+      scroll
       footer={
         p.isOver ? (
           <Button label="7일 돌아보기" onPress={openReview} />
         ) : p.checkedToday ? (
           <>
+            <DoneBadge label="오늘 했어요" note={p.isLastDay ? '7일을 모두 지나왔어요' : '내일 또 만나요'} />
             {p.isLastDay ? <Button label="7일 돌아보기" onPress={openReview} /> : null}
             <Button label="오늘 한 거 취소하기" variant="text" onPress={() => toggleToday(false)} />
           </>
