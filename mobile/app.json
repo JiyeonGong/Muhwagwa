@@ -46,6 +46,13 @@
             ]
           }
         ]
+      },
+      "usesAppleSignIn": true,
+      "infoPlist": {
+        "CFBundleDevelopmentRegion": "ko",
+        "CFBundleLocalizations": [
+          "ko"
+        ]
       }
     },
     "android": {
@@ -66,6 +73,7 @@
       "expo-status-bar",
       "expo-sqlite",
       "expo-font",
+      "expo-apple-authentication",
       "expo-notifications",
       [
         "expo-splash-screen",

@@ -1,17 +1,17 @@
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useState } from 'react';
-import { Image, Linking, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Image, StyleSheet, View } from 'react-native';
 
 import { Fig, RIPE_FIG } from '@/components/Fig';
 import { Body, Button, Paper, Title } from '@/components/ui';
 import { type GoalSummary, listGoals, MAX_ACTIVE } from '@/data/db';
+import { onRemoteChange } from '@/data/syncRunner';
 import { useReload } from '@/data/useReload';
 import { progressOf, toDateKey } from '@/domain/challenge';
 import { color, font } from '@/theme';
 
 const MAX_FRUITS_SHOWN = 14;
-const PRIVACY_URL = 'https://github.com/JiyeonGong/Muhwagwa/blob/main/docs/privacy.md';
 
 export default function GardenScreen() {
   const db = useSQLiteContext();
@@ -20,13 +20,17 @@ export default function GardenScreen() {
     listGoals(db).then(setGoals);
   }, [db]);
   useReload(load);
+  useEffect(() => onRemoteChange(load), [load]);
 
   const today = toDateKey(new Date());
   const activeCount = goals?.filter((g) => g.active).length ?? 0;
 
   return (
     <Paper scroll>
-      <Title style={styles.title}>나의 정원</Title>
+      <View style={styles.header}>
+        <Title style={styles.title}>나의 정원</Title>
+        <Button label="계정" variant="text" onPress={() => router.push('/account')} />
+      </View>
       <Body muted>목표 하나가 나무 한 그루예요. 7일 도전을 마칠 때마다 무화과를 따요.</Body>
 
       {goals && goals.length === 0 ? (
@@ -70,25 +74,19 @@ export default function GardenScreen() {
               <Button
                 label="이 목표로 다시 시작하기"
                 variant="soft"
-                onPress={() => router.push({ pathname: '/new', params: { goalId: String(g.id) } })}
+                onPress={() => router.push({ pathname: '/new', params: { goalId: g.id } })}
               />
             ) : null}
           </View>
         );
       })}
-
-      <Button
-        label="개인정보 처리방침"
-        variant="text"
-        style={styles.privacy}
-        onPress={() => Linking.openURL(PRIVACY_URL)}
-      />
     </Paper>
   );
 }
 
 const styles = StyleSheet.create({
-  title: { marginTop: 8 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
+  title: {},
   center: { textAlign: 'center' },
   empty: { alignItems: 'center', marginTop: 40, gap: 12 },
   emptyButton: { alignSelf: 'stretch' },
@@ -108,5 +106,4 @@ const styles = StyleSheet.create({
   fruits: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 2 },
   fruit: { width: 30, height: 30 },
   more: { fontSize: 13, marginLeft: 4 },
-  privacy: { marginTop: 32 },
 });

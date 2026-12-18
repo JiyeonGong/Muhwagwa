@@ -1,13 +1,14 @@
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { type ReactNode, useCallback, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Fig } from '@/components/Fig';
 import { Body, Button, DayDots, DoneBadge, Paper, Title } from '@/components/ui';
-import { type Challenge, devShiftAllOneDay, getActiveChallenges, getSetting, MAX_ACTIVE, ONBOARDED_KEY, setCheck } from '@/data/db';
+import { type Challenge, devShiftAllOneDay, getActiveChallenges, MAX_ACTIVE, setCheck } from '@/data/db';
 import { syncReminders } from '@/data/reminders';
+import { onRemoteChange, requestSync } from '@/data/syncRunner';
 import { useReload } from '@/data/useReload';
 import { type ChallengeProgress, progressOf, stageMessage, toDateKey } from '@/domain/challenge';
 import { formatTime } from '@/domain/reminder';
@@ -21,21 +22,25 @@ export default function TodayScreen() {
 
   const load = useCallback(() => {
     const today = toDateKey(new Date());
-    getSetting(db, ONBOARDED_KEY).then((done) => {
-      if (!done) router.push('/welcome');
-    });
     getActiveChallenges(db).then((list) => {
       setItems(list.map((c) => ({ challenge: c, p: progressOf(c.startDate, c.checkedDates, today) })));
       syncReminders(list);
     });
   }, [db]);
-  useReload(load);
+  useReload(
+    useCallback(() => {
+      load();
+      requestSync(db);
+    }, [load, db]),
+  );
+  useEffect(() => onRemoteChange(load), [load]);
 
-  const toggle = async (challengeId: number, date: string, checked: boolean) => {
+  const toggle = async (challengeId: string, date: string, checked: boolean) => {
     if (checked) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     else Haptics.selectionAsync();
     await setCheck(db, challengeId, date, checked);
     load();
+    requestSync(db);
   };
 
   if (items === null) return <Paper>{null}</Paper>;
@@ -49,6 +54,7 @@ export default function TodayScreen() {
       onPress={async () => {
         await devShiftAllOneDay(db);
         load();
+        requestSync(db);
       }}
     />
   ) : null;
@@ -74,10 +80,10 @@ export default function TodayScreen() {
   );
 }
 
-type ToggleFn = (challengeId: number, date: string, checked: boolean) => void;
+type ToggleFn = (challengeId: string, date: string, checked: boolean) => void;
 
 function openReview(c: Challenge) {
-  router.push({ pathname: '/review/[id]', params: { id: String(c.id) } });
+  router.push({ pathname: '/review/[id]', params: { id: c.id } });
 }
 
 function ReminderLink({ c, compact }: { c: Challenge; compact?: boolean }) {
@@ -85,7 +91,7 @@ function ReminderLink({ c, compact }: { c: Challenge; compact?: boolean }) {
     <Pressable
       accessibilityRole="button"
       accessibilityHint="알림 시간을 바꿔요"
-      onPress={() => router.push({ pathname: '/reminder', params: { id: String(c.id) } })}
+      onPress={() => router.push({ pathname: '/reminder', params: { id: c.id } })}
       style={styles.reminder}
       hitSlop={8}
     >

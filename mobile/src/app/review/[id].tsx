@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Harvest } from '@/components/Harvest';
 import { Body, Button, DayDots, Paper, Title } from '@/components/ui';
 import { type Challenge, finishChallenge, type GoalSummary, getChallenge, listGoals, startChallenge } from '@/data/db';
+import { requestSync } from '@/data/syncRunner';
 import { type NextChoice, progressOf, toDateKey } from '@/domain/challenge';
 import { color, font } from '@/theme';
 
@@ -27,7 +28,7 @@ export default function ReviewScreen() {
 
   useEffect(() => {
     (async () => {
-      const c = await getChallenge(db, Number(id));
+      const c = await getChallenge(db, id);
       setChallenge(c);
       if (c) setGoal((await listGoals(db)).find((g) => g.id === c.goalId) ?? null);
     })();
@@ -44,6 +45,7 @@ export default function ReviewScreen() {
   const go = async () => {
     setBusy(true);
     await finishChallenge(db, challenge.id, pick);
+    requestSync(db);
     if (pick === 'rest') {
       router.dismissTo('/');
     } else if (pick === 'same') {
@@ -54,13 +56,14 @@ export default function ReviewScreen() {
         reminder: challenge.reminder,
         startDate: toDateKey(new Date()),
       });
+      requestSync(db);
       router.dismissTo('/');
     } else {
       router.dismissTo('/');
       router.push({
         pathname: '/new',
         params: {
-          goalId: String(challenge.goalId),
+          goalId: challenge.goalId,
           action: challenge.action,
           cue: challenge.cue ?? '',
           reminder: challenge.reminder ?? '',

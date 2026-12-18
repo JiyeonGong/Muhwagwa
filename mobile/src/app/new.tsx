@@ -7,6 +7,7 @@ import { Alert, KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } fr
 import { ReminderPicker } from '@/components/ReminderPicker';
 import { Body, Button, Chip, Paper, Title } from '@/components/ui';
 import { ActiveLimitError, type GoalSummary, listGoals, MAX_ACTIVE, startChallenge } from '@/data/db';
+import { requestSync } from '@/data/syncRunner';
 import { toDateKey } from '@/domain/challenge';
 import { formatTime } from '@/domain/reminder';
 import { color, font } from '@/theme';
@@ -23,11 +24,11 @@ type Params = { goalId?: string; action?: string; cue?: string; reminder?: strin
 export default function NewChallengeScreen() {
   const db = useSQLiteContext();
   const params = useLocalSearchParams<Params>();
-  const presetGoalId = params.goalId ? Number(params.goalId) : undefined;
+  const presetGoalId = params.goalId || undefined;
 
   const [step, setStep] = useState(presetGoalId ? 2 : 1);
   const [goals, setGoals] = useState<GoalSummary[] | null>(null);
-  const [goalId, setGoalId] = useState<number | undefined>(presetGoalId);
+  const [goalId, setGoalId] = useState<string | undefined>(presetGoalId);
   const [goalTitle, setGoalTitle] = useState('');
   const [action, setAction] = useState(params.action ?? '');
   const [cue, setCue] = useState(params.cue ?? '');
@@ -70,6 +71,7 @@ export default function NewChallengeScreen() {
       throw e;
     }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    requestSync(db);
     router.dismissTo('/');
   };
 

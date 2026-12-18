@@ -5,7 +5,8 @@ import { StyleSheet, View } from 'react-native';
 
 import { Fig } from '@/components/Fig';
 import { Body, Button, DayDots, Paper, Title } from '@/components/ui';
-import { ONBOARDED_KEY, setSetting } from '@/data/db';
+import { useAuth } from '@/data/auth';
+import { listGoals, ONBOARDED_KEY, setSetting } from '@/data/db';
 import { color } from '@/theme';
 
 const SAMPLE_DAYS = ['12-14', '12-15', '12-16', '12-17', '12-18', '12-19', '12-20'].map((d, i) => ({
@@ -37,13 +38,16 @@ const SLIDES = [
 /** 처음 열었을 때 한 번만 보여 주는 안내 */
 export default function WelcomeScreen() {
   const db = useSQLiteContext();
+  const { configured, session } = useAuth();
   const [i, setI] = useState(0);
   const s = SLIDES[i];
   const last = i === SLIDES.length - 1;
 
   const finish = async () => {
     await setSetting(db, ONBOARDED_KEY, new Date().toISOString());
-    router.replace('/new');
+    // 서버가 있으면 가입부터. 이미 기록이 있으면 홈으로, 없으면 첫 도전 만들기
+    if (configured && !session) router.replace('/login');
+    else router.replace((await listGoals(db)).length > 0 ? '/' : '/new');
   };
 
   return (

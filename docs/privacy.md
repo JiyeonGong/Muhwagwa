@@ -6,42 +6,56 @@ title: 무화과 개인정보 처리방침
 
 시행일: 2026년 12월 18일
 
-무화과(이하 "앱")는 사용자의 개인정보를 수집하지 않습니다.
+무화과(이하 "앱")는 기록을 안전하게 보관하고 여러 기기에서 이어 쓸 수 있도록, 꼭 필요한 정보만 모읍니다.
 
-## 1. 수집하는 정보
-앱은 어떤 개인정보도 수집하거나 외부로 보내지 않습니다.
-회원가입과 로그인이 없고, 이름·이메일·전화번호·위치·연락처 같은 정보를 묻지 않습니다.
+## 1. 모으는 정보
+| 항목 | 내용 | 언제 |
+|---|---|---|
+| 계정 정보 | Apple 계정 식별 정보, 이메일(Apple의 "이메일 가리기"를 고르면 가려진 주소), 이름(선택) | Apple로 가입·로그인할 때 |
+| 내가 적은 기록 | 목표, 매일 할 일, 할 시간 메모, "오늘 했어요"를 누른 날짜, 알림 시간, 7일 돌아보기에서 고른 선택 | 앱을 쓸 때 |
+| 동의 기록 | 개인정보 수집·이용에 동의한 시각 | 가입할 때 |
 
-## 2. 기기 안에만 저장되는 정보
-앱을 쓰려면 아래 내용이 **사용자의 기기 안에만** 저장됩니다.
+광고 식별자, 위치, 연락처, 사진은 모으지 않습니다.
 
-- 사용자가 적은 목표, 매일 할 일, 할 시간 메모
-- "오늘 했어요"를 누른 날짜
-- 사용자가 고른 알림 시간
+## 2. 쓰는 곳
+- 로그인과 계정 관리
+- 기록 백업, 여러 기기에서 같은 기록 보기
+- 친구 기능 (친구 정원 보기, 응원, 함께하는 도전 — 기능이 생기면 내가 고른 친구에게만 보입니다)
+- 더 나은 앱을 만들기 위한 이용 현황 확인 (예: 7일 도전을 끝까지 했는지, 다음 도전을 시작했는지)
 
-이 정보는 개발자를 포함한 누구에게도 전송되지 않습니다. 서버나 클라우드에 올라가지 않습니다.
-앱을 삭제하면 이 정보도 함께 지워집니다.
+광고나 판매에 쓰지 않습니다.
 
-## 3. 알림
-사용자가 알림 시간을 고른 경우에만 알림 권한을 요청합니다.
-알림은 기기 안에서 예약되며, 외부 서버를 거치지 않습니다. 알림은 기기 설정에서 언제든 끌 수 있습니다.
+## 3. 보관 기간과 삭제
+- 탈퇴(계정 삭제)하면 계정과 모든 기록을 바로 지웁니다.
+- 계정 삭제는 앱의 **나의 정원 → 계정 → 계정 삭제**에서 언제든 할 수 있습니다. 삭제하면 Apple 로그인 연결도 끊습니다.
 
-## 4. 제3자 제공, 분석, 광고
-앱은 정보를 제3자에게 제공하지 않습니다.
-분석 도구, 광고, 추적 기능을 사용하지 않습니다.
+## 4. 맡기는 곳 (처리 위탁·국외 이전)
+기록을 저장하기 위해 아래 서비스를 씁니다.
 
-## 5. 베타 테스트(TestFlight)
-TestFlight로 앱을 시험하는 동안 사용자가 직접 보내는 피드백과 스크린샷, 그리고 Apple이 수집하는 충돌 보고서는 Apple의 TestFlight를 통해 개발자에게 전달될 수 있습니다.
-이 정보는 Apple의 개인정보 처리방침을 따르며, 앱을 고치는 데에만 사용합니다.
+| 받는 곳 | 하는 일 | 위치 |
+|---|---|---|
+| Supabase Inc. | 계정·기록 저장 (데이터베이스, 로그인) | 서버 지역: 프로젝트를 만들 때 고른 지역 (예: 서울 ap-northeast-2) |
+| Apple Inc. | Apple로 로그인, 기기 알림 | 미국 등 |
 
-## 6. 아동
-앱은 아동의 정보를 따로 수집하지 않으며, 위에서 설명한 것 외의 정보는 어떤 사용자에게서도 수집하지 않습니다.
+전송은 앱을 쓰는 동안 암호화된 연결(HTTPS)로 이루어집니다.
 
-## 7. 변경
-이 방침이 바뀌면 이 페이지에 바뀐 내용과 시행일을 알립니다.
+## 5. 알림
+사용자가 알림 시간을 고른 경우에만 알림 권한을 요청합니다. 알림은 기기 안에서 예약되며, 기기 설정에서 언제든 끌 수 있습니다.
 
-## 8. 문의
-개인정보와 관련해 궁금한 점은 아래로 알려 주세요.
+## 6. 내 권리
+언제든 내 정보를 보거나, 고치거나, 지우거나, 처리를 멈추도록 요청할 수 있습니다. 대부분은 앱 안에서 바로 할 수 있고, 그 밖의 요청은 아래 문의처로 알려 주세요.
+
+## 7. 안전하게 지키기
+- 각 사용자는 본인 기록만 읽고 쓸 수 있도록 서버에서 막아 둡니다.
+- 비밀번호는 받지 않습니다 (Apple 로그인만 씀).
+
+## 8. 아동
+만 14세 미만은 보호자의 동의 없이 가입할 수 없습니다.
+
+## 9. 변경
+이 방침이 바뀌면 이 페이지와 앱에서 바뀐 내용과 시행일을 알립니다.
+
+## 10. 문의
 - GitHub: https://github.com/JiyeonGong/Muhwagwa/issues
 
 ---
@@ -50,12 +64,11 @@ TestFlight로 앱을 시험하는 동안 사용자가 직접 보내는 피드백
 
 Effective: December 18, 2026
 
-Muhwagwa ("the app") does not collect any personal information.
-
-- **No collection.** There is no account or sign-in. The app does not ask for or send your name, email, phone number, location, or contacts.
-- **Stored only on your device.** Your goals, daily actions, notes about when to do them, check-in dates, and reminder time are stored locally on your device. They are never sent to the developer or any server. Deleting the app deletes this data.
-- **Notifications.** Permission is requested only if you choose a reminder time. Reminders are scheduled locally on your device and can be turned off anytime in Settings.
-- **No third parties.** The app uses no analytics, advertising, or tracking, and shares no data with third parties.
-- **Beta testing.** During TestFlight testing, feedback and screenshots you choose to send, and crash reports collected by Apple, may be shared with the developer through Apple's TestFlight under Apple's privacy policy. They are used only to improve the app.
-- **Changes.** Any changes will be posted on this page with a new effective date.
-- **Contact.** https://github.com/JiyeonGong/Muhwagwa/issues
+- **What we collect:** Apple account identifier, email (may be an Apple private relay address), name (optional), the time you consented, and what you enter in the app (goals, daily actions, notes, check-in dates, reminder times, review choices). No advertising identifiers, location, contacts, or photos.
+- **Why:** sign-in, backup and sync across devices, friend features (visible only to friends you choose), and understanding usage to improve the app. Never for ads or sale.
+- **Retention and deletion:** when you delete your account (Garden → 계정 → 계정 삭제), your account and all records are deleted immediately and your Sign in with Apple connection is revoked.
+- **Processors:** Supabase Inc. (database and authentication) and Apple Inc. (Sign in with Apple, notifications). Data is sent over encrypted connections.
+- **Notifications:** requested only if you choose a reminder time; scheduled on your device.
+- **Security:** server rules ensure each user can access only their own records. No passwords are collected.
+- **Children:** users under 14 need guardian consent.
+- **Contact:** https://github.com/JiyeonGong/Muhwagwa/issues

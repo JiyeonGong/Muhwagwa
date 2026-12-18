@@ -1,0 +1,11 @@
+{
+  "name": "muhwagwa-supabase",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node tests/check-db.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.3"
+  }
+}

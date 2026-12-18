@@ -1,8 +1,6 @@
 /**
  * @jest-environment node
  */
-import { DatabaseSync } from 'node:sqlite';
-
 import {
   type Db,
   ActiveLimitError,
@@ -15,37 +13,14 @@ import {
   setReminder,
   setSetting,
   startChallenge,
+  wipeLocalData,
 } from '@/data/db';
 
-// expo-sqlite와 같은 모양의 메모리 DB
-function memoryDb(): Db {
-  const raw = new DatabaseSync(':memory:');
-  return {
-    async execAsync(sql) {
-      raw.exec(sql);
-    },
-    async runAsync(sql, ...params) {
-      const r = raw.prepare(sql).run(...params);
-      return { lastInsertRowId: Number(r.lastInsertRowid), changes: Number(r.changes) };
-    },
-    async getFirstAsync<T>(sql: string, ...params: (string | number | null)[]) {
-      return (raw.prepare(sql).get(...params) as T | undefined) ?? null;
-    },
-    async getAllAsync<T>(sql: string, ...params: (string | number | null)[]) {
-      return raw.prepare(sql).all(...params) as T[];
-    },
-    async withTransactionAsync(task) {
-      raw.exec('BEGIN');
-      try {
-        await task();
-        raw.exec('COMMIT');
-      } catch (e) {
-        raw.exec('ROLLBACK');
-        throw e;
-      }
-    },
-  };
-}
+import { memoryDb } from './helpers/memoryDb';
+
+// 테스트에서는 Node의 UUID를 쓴다 (jest가 import보다 먼저 실행해 준다)
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+jest.mock('expo-crypto', () => ({ randomUUID: () => require('node:crypto').randomUUID() }));
 
 async function getActiveChallenge(db: Db) {
   return (await getActiveChallenges(db))[0] ?? null;
@@ -90,12 +65,12 @@ describe('DB', () => {
   });
 
   it('다른 목표는 동시에 진행하고, 같은 목표는 새 도전으로 이어 간다', async () => {
-    const a = await startChallenge(db, { goalTitle: 'A', action: 'a', startDate: '2026-12-01' });
-    const b = await startChallenge(db, { goalTitle: 'B', action: 'b', startDate: '2026-12-02' });
+    const a = await startChallenge(db, { goalTitle: 'A', action: 'a', startDate: '2026-12-01' }, new Date(2026, 11, 1));
+    const b = await startChallenge(db, { goalTitle: 'B', action: 'b', startDate: '2026-12-02' }, new Date(2026, 11, 2));
     expect((await getActiveChallenges(db)).map((c) => c.id)).toEqual([a, b]);
 
     const goalA = (await listGoals(db)).find((g) => g.title === 'A')!;
-    const a2 = await startChallenge(db, { goalId: goalA.id, action: 'a2', startDate: '2026-12-08' });
+    const a2 = await startChallenge(db, { goalId: goalA.id, action: 'a2', startDate: '2026-12-08' }, new Date(2026, 11, 8));
     expect((await getActiveChallenges(db)).map((c) => c.id)).toEqual([b, a2]);
     expect((await listGoals(db)).find((g) => g.title === 'A')).toMatchObject({ fruitCount: 1 });
   });
@@ -136,6 +111,49 @@ describe('DB', () => {
     expect((await getActiveChallenge(old))?.reminder).toBe('08:00');
     await setSetting(old, 'k', 'v');
     expect(await getSetting(old, 'k')).toBe('v');
+  });
+
+  it('v3 기기의 기록을 v4(UUID)로 그대로 옮긴다', async () => {
+    const old = memoryDb();
+    await old.execAsync(`
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE goals (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, created_at TEXT NOT NULL);
+      CREATE TABLE challenges (id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id INTEGER NOT NULL, action TEXT NOT NULL,
+        cue TEXT, start_date TEXT NOT NULL, finished_at TEXT, next_choice TEXT, reminder TEXT);
+      CREATE TABLE checkins (challenge_id INTEGER NOT NULL, date TEXT NOT NULL, PRIMARY KEY (challenge_id, date));
+      INSERT INTO settings VALUES ('onboarded', 'x');
+      INSERT INTO goals VALUES (1, '영어로 말하기', '2026-12-01T00:00:00.000Z');
+      INSERT INTO challenges VALUES (1, 1, '문장 하나', NULL, '2026-12-01', '2026-12-08T00:00:00.000Z', 'same', NULL);
+      INSERT INTO challenges VALUES (2, 1, '한 페이지 읽기', '아침에 일어나서', '2026-12-18', NULL, NULL, '21:30');
+      INSERT INTO checkins VALUES (1, '2026-12-02'), (1, '2026-12-03'), (2, '2026-12-18');
+      PRAGMA user_version = 3;
+    `);
+    await migrate(old);
+    const [g] = await listGoals(old);
+    expect(g).toMatchObject({ title: '영어로 말하기', fruitCount: 1, totalChecks: 3 });
+    expect(g.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(g.active).toMatchObject({
+      action: '한 페이지 읽기',
+      cue: '아침에 일어나서',
+      reminder: '21:30',
+      checkedDates: ['2026-12-18'],
+    });
+    expect(await getSetting(old, 'onboarded')).toBe('x');
+    // 옮긴 기록은 모두 "아직 서버에 안 올림"
+    const dirty = await old.getFirstAsync<{ n: number }>(
+      'SELECT (SELECT COUNT(*) FROM goals WHERE dirty = 1) + (SELECT COUNT(*) FROM challenges WHERE dirty = 1) + (SELECT COUNT(*) FROM checkins WHERE dirty = 1) AS n',
+    );
+    expect(dirty?.n).toBe(6);
+  });
+
+  it('로그아웃하면 기록을 지우고 첫 안내 표시는 남긴다', async () => {
+    await setSetting(db, 'onboarded', 'x');
+    await setSetting(db, 'sync_cursor_goals', 'y');
+    await startChallenge(db, { goalTitle: 'A', action: 'a', startDate: '2026-12-01' });
+    await wipeLocalData(db);
+    expect(await listGoals(db)).toEqual([]);
+    expect(await getSetting(db, 'onboarded')).toBe('x');
+    expect(await getSetting(db, 'sync_cursor_goals')).toBeNull();
   });
 
   it('할 일이 비어 있으면 만들지 않는다', async () => {
