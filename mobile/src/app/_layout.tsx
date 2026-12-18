@@ -1,23 +1,33 @@
+import { GowunBatang_400Regular, GowunBatang_700Bold } from '@expo-google-fonts/gowun-batang';
+import { GowunDodum_400Regular } from '@expo-google-fonts/gowun-dodum';
+import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
+import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
+import { View } from 'react-native';
 
-import { AppProviders } from '@/providers/app-providers';
+import { DATABASE_NAME, migrate } from '@/data/db';
+import { color } from '@/theme';
 
 export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({
+    GowunBatang_400Regular,
+    GowunBatang_700Bold,
+    GowunDodum_400Regular,
+  });
+
+  // 글꼴을 못 불러와도 기본 글꼴로 앱은 열린다.
+  if (!fontsLoaded && !fontError) return <View style={{ flex: 1, backgroundColor: color.paper }} />;
+
   return (
-    <AppProviders>
+    <SQLiteProvider databaseName={DATABASE_NAME} onInit={migrate}>
       <StatusBar style="dark" />
-      <Stack>
-        <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="(onboarding)" options={{ headerShown: false }} />
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="goals/new" options={{ title: '목표 만들기' }} />
-        <Stack.Screen name="goals/[goalId]/index" options={{ title: '목표 상세' }} />
-        <Stack.Screen
-          name="occurrences/[occurrenceId]/log"
-          options={{ presentation: 'modal', title: '행동 기록' }}
-        />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.paper } }}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="new" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="reminder" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="review/[id]" options={{ gestureEnabled: false }} />
       </Stack>
-    </AppProviders>
+    </SQLiteProvider>
   );
 }
