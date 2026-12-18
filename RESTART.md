@@ -140,4 +140,4 @@
 | 그림체 | **감성적인 수채화**. 번지는 가장자리, 종이 질감, 초록 → 보랏빛으로 익어 가는 무화과. 체크리스트에 국한하지 않고 "뭐든 하면 자란다"가 핵심. |
 
 목업(Step 1): https://claude.ai/artifact/9gNf8t9joHHzwJjBoG2gcq
-그림체 참고: `사진1.png` (사실적인 손그림 수채화). 최종 그림은 AI로 생성 → `design/ai-art-prompts.md`
+그림체 참고: `design/reference/사진1.png` (사실적인 손그림 수채화). 최종 그림은 AI로 생성 → `design/ai-art-prompts.md`
