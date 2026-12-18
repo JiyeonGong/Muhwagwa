@@ -1,0 +1,11 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+mobile/node_modules/
+mobile/.expo/
+mobile/coverage/
+mobile/dist/
+mobile/*.db
+mobile/*.sqlite
+mobile/pilot-exports/
