@@ -1,0 +1,231 @@
+// 테이블 3개: goals(장기 방향), challenges(7일 도전), checkins(날짜별 체크).
+// 함수는 expo-sqlite의 SQLiteDatabase 중 아래 메서드만 쓴다. 테스트에서는 node:sqlite로 같은 모양을 만든다.
+
+import { addDays, type DateKey, type NextChoice } from '@/domain/challenge';
+
+type Param = string | number | null;
+
+export type Db = {
+  execAsync(source: string): Promise<void>;
+  runAsync(source: string, ...params: Param[]): Promise<{ lastInsertRowId: number; changes: number }>;
+  getFirstAsync<T>(source: string, ...params: Param[]): Promise<T | null>;
+  getAllAsync<T>(source: string, ...params: Param[]): Promise<T[]>;
+  withTransactionAsync(task: () => Promise<void>): Promise<void>;
+};
+
+export const DATABASE_NAME = 'muhwagwa.db';
+const SCHEMA_VERSION = 1;
+
+export async function migrate(db: Db): Promise<void> {
+  await db.execAsync('PRAGMA foreign_keys = ON');
+  const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  if ((row?.user_version ?? 0) >= SCHEMA_VERSION) return;
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS goals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS challenges (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      goal_id INTEGER NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+      action TEXT NOT NULL,
+      cue TEXT,
+      start_date TEXT NOT NULL,
+      finished_at TEXT,
+      next_choice TEXT
+    );
+    CREATE TABLE IF NOT EXISTS checkins (
+      challenge_id INTEGER NOT NULL REFERENCES challenges(id) ON DELETE CASCADE,
+      date TEXT NOT NULL,
+      PRIMARY KEY (challenge_id, date)
+    );
+    CREATE INDEX IF NOT EXISTS challenges_goal ON challenges(goal_id);
+    PRAGMA user_version = ${SCHEMA_VERSION};
+  `);
+}
+
+export type Goal = { id: number; title: string; createdAt: string };
+
+export type Challenge = {
+  id: number;
+  goalId: number;
+  goalTitle: string;
+  action: string;
+  cue: string | null;
+  startDate: DateKey;
+  finishedAt: string | null;
+  checkedDates: DateKey[];
+};
+
+export type GoalSummary = Goal & {
+  /** 끝낸 7일 도전 수 = 딴 무화과 수 */
+  fruitCount: number;
+  /** 지금까지 한 횟수 */
+  totalChecks: number;
+  active: Challenge | null;
+};
+
+type ChallengeRow = {
+  id: number;
+  goal_id: number;
+  goal_title: string;
+  action: string;
+  cue: string | null;
+  start_date: string;
+  finished_at: string | null;
+};
+
+const CHALLENGE_SELECT = `
+  SELECT c.id, c.goal_id, g.title AS goal_title, c.action, c.cue, c.start_date, c.finished_at
+  FROM challenges c JOIN goals g ON g.id = c.goal_id`;
+
+async function withCheckins(db: Db, row: ChallengeRow): Promise<Challenge> {
+  const dates = await db.getAllAsync<{ date: string }>(
+    'SELECT date FROM checkins WHERE challenge_id = ? ORDER BY date',
+    row.id,
+  );
+  return {
+    id: row.id,
+    goalId: row.goal_id,
+    goalTitle: row.goal_title,
+    action: row.action,
+    cue: row.cue,
+    startDate: row.start_date,
+    finishedAt: row.finished_at,
+    checkedDates: dates.map((d) => d.date),
+  };
+}
+
+/** 진행 중인 도전 (한 번에 하나만) */
+export async function getActiveChallenge(db: Db): Promise<Challenge | null> {
+  const row = await db.getFirstAsync<ChallengeRow>(
+    `${CHALLENGE_SELECT} WHERE c.finished_at IS NULL ORDER BY c.id DESC LIMIT 1`,
+  );
+  return row ? withCheckins(db, row) : null;
+}
+
+export async function getChallenge(db: Db, id: number): Promise<Challenge | null> {
+  const row = await db.getFirstAsync<ChallengeRow>(`${CHALLENGE_SELECT} WHERE c.id = ?`, id);
+  return row ? withCheckins(db, row) : null;
+}
+
+export async function listGoals(db: Db): Promise<GoalSummary[]> {
+  const rows = await db.getAllAsync<{
+    id: number;
+    title: string;
+    created_at: string;
+    fruit_count: number;
+    total_checks: number;
+    last_used: number;
+  }>(`
+    SELECT g.id, g.title, g.created_at,
+      (SELECT COUNT(*) FROM challenges c WHERE c.goal_id = g.id AND c.finished_at IS NOT NULL) AS fruit_count,
+      (SELECT COUNT(*) FROM checkins k JOIN challenges c ON c.id = k.challenge_id WHERE c.goal_id = g.id) AS total_checks,
+      (SELECT COALESCE(MAX(c.id), 0) FROM challenges c WHERE c.goal_id = g.id) AS last_used
+    FROM goals g
+    ORDER BY last_used DESC, g.id DESC`);
+  const active = await getActiveChallenge(db);
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    createdAt: r.created_at,
+    fruitCount: r.fruit_count,
+    totalChecks: r.total_checks,
+    active: active?.goalId === r.id ? active : null,
+  }));
+}
+
+export type NewChallenge = {
+  /** 기존 목표를 쓰면 goalId, 새 목표면 goalTitle */
+  goalId?: number;
+  goalTitle?: string;
+  action: string;
+  cue?: string | null;
+  startDate: DateKey;
+};
+
+/** 새 7일 도전을 시작한다. 진행 중이던 도전이 있으면 먼저 끝낸다. */
+export async function startChallenge(db: Db, input: NewChallenge, now = new Date()): Promise<number> {
+  const action = input.action.trim();
+  const cue = input.cue?.trim() || null;
+  if (!action) throw new Error('action is required');
+  let challengeId = 0;
+  await db.withTransactionAsync(async () => {
+    let goalId = input.goalId;
+    if (goalId == null) {
+      const title = input.goalTitle?.trim();
+      if (!title) throw new Error('goal is required');
+      const res = await db.runAsync(
+        'INSERT INTO goals (title, created_at) VALUES (?, ?)',
+        title,
+        now.toISOString(),
+      );
+      goalId = res.lastInsertRowId;
+    }
+    await db.runAsync(
+      'UPDATE challenges SET finished_at = ? WHERE finished_at IS NULL',
+      now.toISOString(),
+    );
+    const res = await db.runAsync(
+      'INSERT INTO challenges (goal_id, action, cue, start_date) VALUES (?, ?, ?, ?)',
+      goalId,
+      action,
+      cue,
+      input.startDate,
+    );
+    challengeId = res.lastInsertRowId;
+  });
+  return challengeId;
+}
+
+export async function setCheck(db: Db, challengeId: number, date: DateKey, checked: boolean): Promise<void> {
+  if (checked) {
+    await db.runAsync('INSERT OR IGNORE INTO checkins (challenge_id, date) VALUES (?, ?)', challengeId, date);
+  } else {
+    await db.runAsync('DELETE FROM checkins WHERE challenge_id = ? AND date = ?', challengeId, date);
+  }
+}
+
+/** 7일 도전을 마치고 열매를 딴다. 다음 선택을 함께 남긴다. */
+export async function finishChallenge(
+  db: Db,
+  challengeId: number,
+  choice: NextChoice,
+  now = new Date(),
+): Promise<void> {
+  await db.runAsync(
+    'UPDATE challenges SET finished_at = COALESCE(finished_at, ?), next_choice = ? WHERE id = ?',
+    now.toISOString(),
+    choice,
+    challengeId,
+  );
+}
+
+/** 개발용: 진행 중인 도전을 하루 앞당겨 다음 날처럼 보이게 한다. */
+export async function devShiftOneDay(db: Db, challengeId: number): Promise<void> {
+  const row = await db.getFirstAsync<{ start_date: string }>(
+    'SELECT start_date FROM challenges WHERE id = ?',
+    challengeId,
+  );
+  if (!row) return;
+  const dates = await db.getAllAsync<{ date: string }>(
+    'SELECT date FROM checkins WHERE challenge_id = ?',
+    challengeId,
+  );
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      'UPDATE challenges SET start_date = ? WHERE id = ?',
+      addDays(row.start_date, -1),
+      challengeId,
+    );
+    await db.runAsync('DELETE FROM checkins WHERE challenge_id = ?', challengeId);
+    for (const d of dates) {
+      await db.runAsync(
+        'INSERT INTO checkins (challenge_id, date) VALUES (?, ?)',
+        challengeId,
+        addDays(d.date, -1),
+      );
+    }
+  });
+}
