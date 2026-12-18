@@ -124,6 +124,9 @@
 - 볼 것 두 개만: **첫 7일 도전을 끝까지 갔나?** / **두 번째 도전을 시작했나?**
 - 짧은 인터뷰: 어디서 귀찮았는지, 어디서 기분이 좋았는지.
 - 준비 (2026-12-18): 앱 아이콘·시작 화면을 무화과 그림으로 교체, Expo 패키지 최신 패치, expo-doctor 20/20 통과.
+- 배포: TestFlight (2026-12-18 결정). `mobile/eas.json` production 프로필, 번들 ID `io.github.jiyeongong.muhwagwa`, iPhone 전용.
+  - 빌드·제출: `cd mobile && npx eas-cli build -p ios --profile production --auto-submit` (빌드 번호는 EAS가 자동으로 올림)
+  - 친구 초대: App Store Connect → TestFlight → 외부 테스트 그룹 → 공개 링크 (첫 빌드는 베타 심사 약 하루)
 - 기록 방법: 테스트한 사람마다 아래 4줄만 적는다.
   1. 첫 7일 도전을 끝까지 갔나? (몇 번 체크했나)
   2. 두 번째 도전을 시작했나? 어떤 선택지를 골랐나?
