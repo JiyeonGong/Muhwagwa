@@ -4,9 +4,11 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
 
+import { ReminderPicker } from '@/components/ReminderPicker';
 import { Body, Button, Chip, Paper, Title } from '@/components/ui';
 import { type Goal, listGoals, startChallenge } from '@/data/db';
 import { toDateKey } from '@/domain/challenge';
+import { formatTime } from '@/domain/reminder';
 import { color, font } from '@/theme';
 
 const ACTION_EXAMPLES = ['5분만 하기', '한 페이지 읽기', '10분 걷기', '단어 5개 외우기', '물 한 컵 마시기'];
@@ -16,7 +18,7 @@ const HINTS: Record<string, string> = {
   harder: '지난번보다 한 걸음만 더 해 볼까요?',
 };
 
-type Params = { goalId?: string; action?: string; cue?: string; hint?: string };
+type Params = { goalId?: string; action?: string; cue?: string; reminder?: string; hint?: string };
 
 export default function NewChallengeScreen() {
   const db = useSQLiteContext();
@@ -29,6 +31,7 @@ export default function NewChallengeScreen() {
   const [goalTitle, setGoalTitle] = useState('');
   const [action, setAction] = useState(params.action ?? '');
   const [cue, setCue] = useState(params.cue ?? '');
+  const [reminder, setReminder] = useState<string | null>(params.reminder || null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -49,6 +52,7 @@ export default function NewChallengeScreen() {
       goalTitle,
       action,
       cue,
+      reminder,
       startDate: toDateKey(new Date()),
     });
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -160,12 +164,18 @@ export default function NewChallengeScreen() {
               maxLength={40}
               accessibilityLabel="언제 할지"
             />
+            <Body style={styles.subhead}>알려 드릴까요?</Body>
+            <Body muted style={styles.subhelp}>
+              7일 동안 하루 한 번만, 아직 안 한 날에만 알려 드려요.
+            </Body>
+            <ReminderPicker value={reminder} onChange={setReminder} />
             <View style={styles.summary}>
               <Body muted style={styles.summaryLabel}>
                 {goalName}
               </Body>
               <Body style={styles.summaryAction}>{action.trim()}</Body>
               {cue.trim() ? <Body muted>{cue.trim()}</Body> : null}
+              {reminder ? <Body muted>매일 {formatTime(reminder)}에 알림</Body> : null}
               <Body muted style={styles.summaryNote}>
                 오늘부터 7일 동안, 할 때마다 무화과가 자라요.
               </Body>
@@ -193,6 +203,8 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: color.ink,
   },
+  subhead: { fontFamily: font.title, fontSize: 18, marginTop: 28 },
+  subhelp: { marginTop: 2, marginBottom: 10, fontSize: 13 },
   summary: {
     marginTop: 24,
     padding: 18,

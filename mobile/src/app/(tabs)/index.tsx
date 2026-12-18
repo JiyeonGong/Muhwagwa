@@ -2,13 +2,15 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Fig } from '@/components/Fig';
 import { Body, Button, DayDots, Paper, Title } from '@/components/ui';
 import { type Challenge, devShiftOneDay, getActiveChallenge, setCheck } from '@/data/db';
+import { syncReminders } from '@/data/reminders';
 import { useReload } from '@/data/useReload';
 import { progressOf, stageMessage, toDateKey } from '@/domain/challenge';
+import { formatTime } from '@/domain/reminder';
 import { color, font } from '@/theme';
 
 export default function TodayScreen() {
@@ -18,7 +20,10 @@ export default function TodayScreen() {
 
   const load = useCallback(() => {
     setToday(toDateKey(new Date()));
-    getActiveChallenge(db).then(setChallenge);
+    getActiveChallenge(db).then((c) => {
+      setChallenge(c);
+      syncReminders(c);
+    });
   }, [db]);
   useReload(load);
 
@@ -56,6 +61,19 @@ export default function TodayScreen() {
       </Body>
       <Title style={styles.action}>{challenge.action}</Title>
       {challenge.cue ? <Body muted>{challenge.cue}</Body> : null}
+      {p.isOver ? null : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityHint="알림 시간을 바꿔요"
+          onPress={() => router.push('/reminder')}
+          style={styles.reminder}
+          hitSlop={8}
+        >
+          <Body muted style={styles.reminderText}>
+            {challenge.reminder ? `매일 ${formatTime(challenge.reminder)}에 알려 드려요 · 바꾸기` : '알림 받기'}
+          </Body>
+        </Pressable>
+      )}
 
       <View style={styles.figWrap}>
         <Fig stage={p.stage} size={260} />
@@ -103,6 +121,8 @@ function EmptyToday() {
 const styles = StyleSheet.create({
   kicker: { fontSize: 14, marginTop: 8 },
   action: { marginTop: 4 },
+  reminder: { alignSelf: 'flex-start', marginTop: 6, minHeight: 32, justifyContent: 'center' },
+  reminderText: { fontSize: 13, textDecorationLine: 'underline' },
   figWrap: { alignItems: 'center', marginTop: 4 },
   message: { textAlign: 'center', fontFamily: font.serif, fontSize: 17, color: color.plumDeep },
   dots: { marginTop: 20 },

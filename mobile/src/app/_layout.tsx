@@ -25,6 +25,7 @@ export default function RootLayout() {
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.paper } }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="new" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="reminder" options={{ presentation: 'modal' }} />
         <Stack.Screen name="review/[id]" options={{ gestureEnabled: false }} />
       </Stack>
     </SQLiteProvider>

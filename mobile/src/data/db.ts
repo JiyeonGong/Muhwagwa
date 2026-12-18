@@ -14,12 +14,18 @@ export type Db = {
 };
 
 export const DATABASE_NAME = 'muhwagwa.db';
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 export async function migrate(db: Db): Promise<void> {
   await db.execAsync('PRAGMA foreign_keys = ON');
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
-  if ((row?.user_version ?? 0) >= SCHEMA_VERSION) return;
+  const version = row?.user_version ?? 0;
+  if (version >= SCHEMA_VERSION) return;
+  if (version === 1) {
+    // v2: 알림 시간
+    await db.execAsync(`ALTER TABLE challenges ADD COLUMN reminder TEXT; PRAGMA user_version = ${SCHEMA_VERSION};`);
+    return;
+  }
   await db.execAsync(`
     CREATE TABLE IF NOT EXISTS goals (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -33,7 +39,8 @@ export async function migrate(db: Db): Promise<void> {
       cue TEXT,
       start_date TEXT NOT NULL,
       finished_at TEXT,
-      next_choice TEXT
+      next_choice TEXT,
+      reminder TEXT
     );
     CREATE TABLE IF NOT EXISTS checkins (
       challenge_id INTEGER NOT NULL REFERENCES challenges(id) ON DELETE CASCADE,
@@ -55,6 +62,8 @@ export type Challenge = {
   cue: string | null;
   startDate: DateKey;
   finishedAt: string | null;
+  /** 매일 알림 시간 'HH:MM', 없으면 null */
+  reminder: string | null;
   checkedDates: DateKey[];
 };
 
@@ -74,10 +83,11 @@ type ChallengeRow = {
   cue: string | null;
   start_date: string;
   finished_at: string | null;
+  reminder: string | null;
 };
 
 const CHALLENGE_SELECT = `
-  SELECT c.id, c.goal_id, g.title AS goal_title, c.action, c.cue, c.start_date, c.finished_at
+  SELECT c.id, c.goal_id, g.title AS goal_title, c.action, c.cue, c.start_date, c.finished_at, c.reminder
   FROM challenges c JOIN goals g ON g.id = c.goal_id`;
 
 async function withCheckins(db: Db, row: ChallengeRow): Promise<Challenge> {
@@ -93,6 +103,7 @@ async function withCheckins(db: Db, row: ChallengeRow): Promise<Challenge> {
     cue: row.cue,
     startDate: row.start_date,
     finishedAt: row.finished_at,
+    reminder: row.reminder,
     checkedDates: dates.map((d) => d.date),
   };
 }
@@ -142,6 +153,7 @@ export type NewChallenge = {
   goalTitle?: string;
   action: string;
   cue?: string | null;
+  reminder?: string | null;
   startDate: DateKey;
 };
 
@@ -168,11 +180,12 @@ export async function startChallenge(db: Db, input: NewChallenge, now = new Date
       now.toISOString(),
     );
     const res = await db.runAsync(
-      'INSERT INTO challenges (goal_id, action, cue, start_date) VALUES (?, ?, ?, ?)',
+      'INSERT INTO challenges (goal_id, action, cue, start_date, reminder) VALUES (?, ?, ?, ?, ?)',
       goalId,
       action,
       cue,
       input.startDate,
+      input.reminder ?? null,
     );
     challengeId = res.lastInsertRowId;
   });
@@ -185,6 +198,10 @@ export async function setCheck(db: Db, challengeId: number, date: DateKey, check
   } else {
     await db.runAsync('DELETE FROM checkins WHERE challenge_id = ? AND date = ?', challengeId, date);
   }
+}
+
+export async function setReminder(db: Db, challengeId: number, time: string | null): Promise<void> {
+  await db.runAsync('UPDATE challenges SET reminder = ? WHERE id = ?', time, challengeId);
 }
 
 /** 7일 도전을 마치고 열매를 딴다. 다음 선택을 함께 남긴다. */

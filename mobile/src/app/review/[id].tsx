@@ -52,6 +52,7 @@ export default function ReviewScreen() {
         goalId: challenge.goalId,
         action: challenge.action,
         cue: challenge.cue,
+        reminder: challenge.reminder,
         startDate: toDateKey(new Date()),
       });
       router.dismissTo('/');
@@ -59,7 +60,13 @@ export default function ReviewScreen() {
       router.dismissTo('/');
       router.push({
         pathname: '/new',
-        params: { goalId: String(challenge.goalId), action: challenge.action, cue: challenge.cue ?? '', hint: pick },
+        params: {
+          goalId: String(challenge.goalId),
+          action: challenge.action,
+          cue: challenge.cue ?? '',
+          reminder: challenge.reminder ?? '',
+          hint: pick,
+        },
       });
     }
   };

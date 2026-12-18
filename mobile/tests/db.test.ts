@@ -10,6 +10,7 @@ import {
   listGoals,
   migrate,
   setCheck,
+  setReminder,
   startChallenge,
 } from '@/data/db';
 
@@ -89,6 +90,23 @@ describe('DB', () => {
     expect(goals.map((g) => g.title)).toEqual(['B', 'A']);
     expect(goals.find((g) => g.title === 'A')).toMatchObject({ fruitCount: 1, active: null });
     expect(a).not.toBe(b);
+  });
+
+  it('알림 시간을 저장하고 바꾼다', async () => {
+    const id = await startChallenge(db, { goalTitle: 'A', action: 'a', reminder: '21:30', startDate: '2026-12-01' });
+    expect((await getActiveChallenge(db))?.reminder).toBe('21:30');
+    await setReminder(db, id, null);
+    expect((await getActiveChallenge(db))?.reminder).toBeNull();
+  });
+
+  it('v1 DB에 알림 칸을 더한다', async () => {
+    const old = memoryDb();
+    await old.execAsync(
+      "CREATE TABLE goals (id INTEGER PRIMARY KEY, title TEXT, created_at TEXT); CREATE TABLE challenges (id INTEGER PRIMARY KEY, goal_id INTEGER, action TEXT, cue TEXT, start_date TEXT, finished_at TEXT, next_choice TEXT); CREATE TABLE checkins (challenge_id INTEGER, date TEXT); PRAGMA user_version = 1;",
+    );
+    await migrate(old);
+    await startChallenge(old, { goalTitle: 'A', action: 'a', reminder: '08:00', startDate: '2026-12-01' });
+    expect((await getActiveChallenge(old))?.reminder).toBe('08:00');
   });
 
   it('할 일이 비어 있으면 만들지 않는다', async () => {
