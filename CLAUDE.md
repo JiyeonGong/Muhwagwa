@@ -6,4 +6,5 @@
 - 사용자 0명 단계: 이력·버전 관리·이벤트 계측·동의 흐름 같은 인프라를 추가하지 않는다. 단순한 코드를 우선한다.
 - 화면 문구는 친근한 한국어. 내부 용어/영어 enum을 화면에 노출하지 않는다.
 - 앱 실행: `cd mobile && npx --yes --package node@22.13.1 --call "npm run ios"` (시스템 Node 22.7은 Expo SDK 58 미지원).
+- 패키지 추가(`expo install`)는 래퍼 안에서 npx가 겹쳐 실패한다. 대신 Node 22.13.1의 bin 폴더를 PATH 앞에 두고 `./node_modules/.bin/expo install <패키지>`를 실행한다 (경로: `npx --yes --package node@22.13.1 --call 'dirname $(which node)'`).
 - 변경 후 확인: `npm run typecheck`, `npm run lint`, `npm test` (같은 Node 래퍼 사용).
