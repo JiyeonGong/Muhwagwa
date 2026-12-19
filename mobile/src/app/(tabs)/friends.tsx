@@ -1,13 +1,14 @@
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Fig } from '@/components/Fig';
+import { TogetherCard } from '@/components/TogetherCard';
 import { Body, Button, Paper, Title } from '@/components/ui';
 import { useAuth } from '@/data/auth';
-import { ActiveLimitError } from '@/data/db';
+import { ActiveLimitError, type Challenge, getActiveChallenges, MAX_ACTIVE, setCheck } from '@/data/db';
 import {
   acceptInvite,
   addFriend,
@@ -16,15 +17,24 @@ import {
   getFriendGardens,
   getInbox,
   getMyFriendProfile,
+  getTogetherMembers,
   markCheersSeen,
   refreshInboxCount,
-  resetFriendCode,
   setNickname,
   SocialError,
 } from '@/data/social';
+import { onRemoteChange, requestSync } from '@/data/syncRunner';
 import { useReload } from '@/data/useReload';
-import { toDateKey } from '@/domain/challenge';
-import { cheerText, type FriendGarden, gardenSummary, type Inbox, type Invite, NICKNAME_MAX } from '@/domain/friends';
+import { progressOf, toDateKey } from '@/domain/challenge';
+import {
+  cheerText,
+  type FriendGarden,
+  gardenSummary,
+  type Inbox,
+  type Invite,
+  NICKNAME_MAX,
+  type TogetherMember,
+} from '@/domain/friends';
 import { color, font } from '@/theme';
 
 const message = (e: unknown) => (e instanceof SocialError ? e.message : '잠시 뒤 다시 시도해 주세요.');
@@ -47,32 +57,52 @@ export default function FriendsScreen() {
   return <Friends />;
 }
 
+/**
+ * 친구 탭: 친구와 함께하는 도전(여기서 체크) → 받은 응원·초대 → 친구 목록(프로필) → 친구 추가.
+ * 내 목표는 오늘 탭에만 나온다.
+ */
 function Friends() {
   const db = useSQLiteContext();
   const [profile, setProfile] = useState<FriendProfile | null>(null);
   const [friends, setFriends] = useState<FriendGarden[] | null>(null);
   const [inbox, setInbox] = useState<Inbox>({ cheers: [], invites: [] });
+  const [together, setTogether] = useState<Challenge[]>([]);
+  const [activeCount, setActiveCount] = useState(0);
+  const [members, setMembers] = useState<TogetherMember[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [editingName, setEditingName] = useState(false);
+
+  const loadLocal = useCallback(async () => {
+    const list = await getActiveChallenges(db);
+    setTogether(list.filter((c) => c.togetherId));
+    setActiveCount(list.length);
+  }, [db]);
 
   const load = useCallback(async () => {
+    loadLocal();
     try {
-      const [p, f, i] = await Promise.all([getMyFriendProfile(), getFriendGardens(), getInbox()]);
+      const [p, f, i, m] = await Promise.all([
+        getMyFriendProfile(),
+        getFriendGardens(),
+        getInbox(),
+        getTogetherMembers(),
+      ]);
       setProfile(p);
       setFriends(f);
       setInbox(i);
+      setMembers(m);
       setError(null);
       // 받은 응원은 이번에 보여 주고, 다음부터는 배지에서 뺀다
       if (i.cheers.length > 0) markCheersSeen().then(refreshInboxCount, () => undefined);
     } catch (e) {
       setError(message(e));
     }
-  }, []);
+  }, [loadLocal]);
   useReload(
     useCallback(() => {
       load();
     }, [load]),
   );
+  useEffect(() => onRemoteChange(loadLocal), [loadLocal]);
 
   if (!profile) {
     return (
@@ -92,33 +122,32 @@ function Friends() {
     );
   }
 
-  if (!profile.nickname || editingName) {
-    return (
-      <NicknameSetup
-        current={profile.nickname}
-        onDone={(nickname) => {
-          setProfile({ ...profile, nickname });
-          setEditingName(false);
-        }}
-        onCancel={profile.nickname ? () => setEditingName(false) : undefined}
-      />
-    );
+  if (!profile.nickname) {
+    return <NicknameSetup onDone={(nickname) => setProfile({ ...profile, nickname })} />;
   }
 
   const today = toDateKey(new Date());
+  const canStart = activeCount < MAX_ACTIVE;
+
+  const toggle = async (challengeId: string, date: string, checked: boolean) => {
+    if (checked) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    else Haptics.selectionAsync();
+    await setCheck(db, challengeId, date, checked);
+    loadLocal();
+    requestSync(db);
+  };
 
   const accept = async (inv: Invite) => {
     try {
       await acceptInvite(db, inv);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      Alert.alert('함께 시작했어요', `${inv.nickname}님과 같은 7일 도전을 해요. 오늘 탭에서 서로 한 날이 보여요.`, [
-        { text: '보러 가기', onPress: () => router.navigate('/') },
-      ]);
       load();
     } catch (e) {
       Alert.alert(
         '함께하지 못했어요',
-        e instanceof ActiveLimitError ? '7일 도전은 3개까지 함께 할 수 있어요. 하나를 마친 뒤 다시 눌러 주세요.' : message(e),
+        e instanceof ActiveLimitError
+          ? `7일 도전은 내 목표와 함께하는 도전을 합쳐 ${MAX_ACTIVE}개까지 할 수 있어요. 하나를 마친 뒤 다시 눌러 주세요.`
+          : message(e),
       );
     }
   };
@@ -135,24 +164,9 @@ function Friends() {
     <Paper scroll>
       <View style={styles.header}>
         <Title style={styles.top}>친구</Title>
-        <Button label={`${profile.nickname} · 별명 바꾸기`} variant="text" onPress={() => setEditingName(true)} />
+        <Button label="내 프로필" variant="text" onPress={() => router.push('/me')} />
       </View>
-      <Body muted>친구의 정원을 구경하고 응원해요. 같은 7일 도전을 함께할 수도 있어요.</Body>
       {error ? <Body style={styles.error}>{error}</Body> : null}
-
-      {inbox.cheers.length > 0 ? (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>받은 응원</Text>
-          {inbox.cheers.map((c) => (
-            <View key={c.id} style={[styles.card, styles.cheer]}>
-              <Body style={styles.cheerText}>{cheerText(c.kind)}</Body>
-              <Body muted style={styles.small}>
-                {c.nickname}님이 보냈어요
-              </Body>
-            </View>
-          ))}
-        </View>
-      ) : null}
 
       {inbox.invites.length > 0 ? (
         <View style={styles.section}>
@@ -175,11 +189,53 @@ function Friends() {
         </View>
       ) : null}
 
+      {inbox.cheers.length > 0 ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>받은 응원</Text>
+          {inbox.cheers.map((c) => (
+            <View key={c.id} style={[styles.card, styles.cheer]}>
+              <Body style={styles.cheerText}>{cheerText(c.kind)}</Body>
+              <Body muted style={styles.small}>
+                {c.nickname}님이 보냈어요
+              </Body>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>친구 정원</Text>
+        <Text style={styles.sectionTitle}>함께하는 도전</Text>
+        {together.length === 0 ? (
+          <Body muted style={styles.small}>
+            친구와 같은 할 일을 7일 동안 함께해요. 서로 한 날이 여기에 보여요.
+          </Body>
+        ) : null}
+        {together.map((c) => (
+          <TogetherCard
+            key={c.id}
+            challenge={c}
+            p={progressOf(c.startDate, c.checkedDates, today)}
+            members={members.filter((m) => m.togetherId === c.togetherId)}
+            today={today}
+            onToggle={toggle}
+          />
+        ))}
+        {friends && friends.length > 0 ? (
+          canStart ? (
+            <Button label="+ 친구와 함께 도전하기" variant="soft" onPress={() => router.push('/together')} />
+          ) : (
+            <Body muted style={styles.small}>
+              7일 도전은 합쳐서 {MAX_ACTIVE}개까지 할 수 있어요. 하나를 마치면 새로 시작할 수 있어요.
+            </Body>
+          )
+        ) : null}
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>친구</Text>
         {friends && friends.length === 0 ? (
           <Body muted style={styles.small}>
-            아직 친구가 없어요. 아래 내 코드를 친구에게 보내거나, 친구의 코드를 넣어 보세요.
+            아직 친구가 없어요. 아래에서 내 코드를 보내거나, 친구의 코드를 넣어 보세요.
           </Body>
         ) : null}
         {friends?.map((f) => {
@@ -188,11 +244,11 @@ function Friends() {
             <Pressable
               key={f.id}
               accessibilityRole="button"
-              accessibilityHint="친구 정원을 봐요"
+              accessibilityHint="친구 프로필을 봐요"
               onPress={() => router.push({ pathname: '/friend/[id]', params: { id: f.id } })}
               style={({ pressed }) => [styles.card, styles.friend, pressed && styles.pressed]}
             >
-              <Fig stage={s.activeCount > 0 ? s.stage : 7} size={64} />
+              <Fig stage={s.activeCount > 0 ? s.stage : 7} size={56} />
               <View style={styles.flex}>
                 <Body style={styles.friendName}>{f.nickname}</Body>
                 <Body muted style={styles.small}>
@@ -206,8 +262,7 @@ function Friends() {
         })}
       </View>
 
-      <AddFriend onAdded={load} />
-      <MyCode code={profile.friendCode} onChanged={(friendCode) => setProfile({ ...profile, friendCode })} />
+      <AddFriend code={profile.friendCode} onAdded={load} />
     </Paper>
   );
 }
@@ -218,16 +273,8 @@ function startLabel(startDate: string, today: string): string {
   return startDate < today ? `${m}월 ${d}일에 시작했어요` : `${m}월 ${d}일 시작`;
 }
 
-function NicknameSetup({
-  current,
-  onDone,
-  onCancel,
-}: {
-  current: string | null;
-  onDone: (nickname: string) => void;
-  onCancel?: () => void;
-}) {
-  const [name, setName] = useState(current ?? '');
+function NicknameSetup({ onDone }: { onDone: (nickname: string) => void }) {
+  const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
@@ -241,14 +288,7 @@ function NicknameSetup({
     }
   };
   return (
-    <Paper
-      footer={
-        <>
-          <Button label="저장" disabled={!name.trim() || busy} onPress={save} />
-          {onCancel ? <Button label="취소" variant="text" onPress={onCancel} /> : null}
-        </>
-      }
-    >
+    <Paper footer={<Button label="저장" disabled={!name.trim() || busy} onPress={save} />}>
       <Title style={styles.top}>친구에게 보일 별명</Title>
       <Body muted style={styles.help}>
         친구에게는 별명과 목표, 매일 할 일, 한 날만 보여요.{'\n'}실명과 이메일은 보이지 않아요.
@@ -272,7 +312,7 @@ function NicknameSetup({
   );
 }
 
-function AddFriend({ onAdded }: { onAdded: () => void }) {
+function AddFriend({ code: myCode, onAdded }: { code: string; onAdded: () => void }) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const add = async () => {
@@ -281,7 +321,7 @@ function AddFriend({ onAdded }: { onAdded: () => void }) {
       const f = await addFriend(code);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setCode('');
-      Alert.alert('친구가 되었어요', `이제 ${f.nickname}님의 정원을 볼 수 있어요.`);
+      Alert.alert('친구가 되었어요', `이제 ${f.nickname}님의 프로필을 볼 수 있어요.`);
       onAdded();
     } catch (e) {
       Alert.alert('친구를 추가하지 못했어요', message(e));
@@ -289,6 +329,7 @@ function AddFriend({ onAdded }: { onAdded: () => void }) {
       setBusy(false);
     }
   };
+  const share = () => Share.share({ message: `무화과에서 같이 키워요 🌱\n친구 탭에서 내 코드를 넣어 주세요: ${myCode}` });
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>친구 추가</Text>
@@ -308,37 +349,7 @@ function AddFriend({ onAdded }: { onAdded: () => void }) {
         />
         <Button label="추가" variant="soft" disabled={code.trim().length < 6 || busy} onPress={add} />
       </View>
-    </View>
-  );
-}
-
-function MyCode({ code, onChanged }: { code: string; onChanged: (code: string) => void }) {
-  const share = () =>
-    Share.share({ message: `무화과에서 같이 키워요 🌱\n친구 탭에서 내 코드를 넣어 주세요: ${code}` });
-  const reset = () =>
-    Alert.alert('코드를 바꿀까요?', '예전 코드로는 더 이상 친구를 맺을 수 없어요. 이미 맺은 친구는 그대로예요.', [
-      { text: '취소', style: 'cancel' },
-      {
-        text: '바꾸기',
-        onPress: async () => {
-          try {
-            onChanged(await resetFriendCode());
-          } catch (e) {
-            Alert.alert('바꾸지 못했어요', message(e));
-          }
-        },
-      },
-    ]);
-  return (
-    <View style={styles.section}>
-      <Text style={styles.sectionTitle}>내 친구 코드</Text>
-      <View style={[styles.card, styles.codeCard]}>
-        <Text style={styles.code} selectable accessibilityLabel={`내 친구 코드 ${code.split('').join(' ')}`}>
-          {code}
-        </Text>
-        <Button label="코드 보내기" variant="soft" onPress={share} style={styles.stretch} />
-        <Button label="코드 바꾸기" variant="text" onPress={reset} />
-      </View>
+      <Button label={`내 코드 ${myCode} 보내기`} variant="text" onPress={share} />
     </View>
   );
 }
@@ -371,7 +382,6 @@ const styles = StyleSheet.create({
   small: { fontSize: 13 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
   flex: { flex: 1 },
-  stretch: { alignSelf: 'stretch' },
   input: {
     minHeight: 52,
     borderRadius: 16,
@@ -383,7 +393,5 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: color.ink,
   },
-  codeInput: { letterSpacing: 2, marginTop: 0 },
-  codeCard: { alignItems: 'center', gap: 10 },
-  code: { fontFamily: font.title, fontSize: 34, letterSpacing: 6, color: color.plumDeep },
+  codeInput: { letterSpacing: 2 },
 });

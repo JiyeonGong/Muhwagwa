@@ -4,6 +4,7 @@
 import {
   type Db,
   ActiveLimitError,
+  devShiftAllOneDay,
   finishChallenge,
   getActiveChallenges,
   getSetting,
@@ -208,6 +209,17 @@ describe('DB', () => {
       await joinTogether(db, { ...invite, togetherId: 'tid-2' });
       expect((await listGoals(db)).map((g) => g.title)).toEqual(['영어', '영어']);
       expect(await getActiveChallenges(db)).toHaveLength(2);
+    });
+
+    it('개발용 "다음 날로 넘기기"는 함께하는 도전의 날짜를 건드리지 않는다', async () => {
+      const mine = await startChallenge(db, { goalTitle: 'A', action: 'a', startDate: '2026-12-18' });
+      await setCheck(db, mine, '2026-12-18', true);
+      const together = await joinTogether(db, invite);
+      await setCheck(db, together, '2026-12-18', true);
+      await devShiftAllOneDay(db);
+      const byId = Object.fromEntries((await getActiveChallenges(db)).map((c) => [c.id, c]));
+      expect(byId[mine]).toMatchObject({ startDate: '2026-12-17', checkedDates: ['2026-12-17'] });
+      expect(byId[together]).toMatchObject({ startDate: '2026-12-17', checkedDates: ['2026-12-18'] });
     });
 
     it('이미 3개를 하고 있으면 받을 수 없다', async () => {

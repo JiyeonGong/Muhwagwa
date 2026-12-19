@@ -34,6 +34,7 @@ export default function RootLayout() {
         <Stack.Screen name="review/[id]" options={{ gestureEnabled: false }} />
         <Stack.Screen name="friend/[id]" />
         <Stack.Screen name="together" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="me" options={{ presentation: 'modal' }} />
       </Stack>
       </AuthProvider>
     </SQLiteProvider>

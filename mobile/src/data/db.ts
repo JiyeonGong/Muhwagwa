@@ -460,9 +460,12 @@ export async function wipeLocalData(db: Db): Promise<void> {
 
 // 개발용 -----------------------------------------------------------------
 
-/** 개발용: 진행 중인 도전을 모두 하루 앞당겨 다음 날처럼 보이게 한다. */
+/**
+ * 개발용: 진행 중인 도전을 모두 하루 앞당겨 다음 날처럼 보이게 한다.
+ * 친구와 함께하는 도전은 친구와 날짜가 어긋나지 않도록 그대로 둔다.
+ */
 export async function devShiftAllOneDay(db: Db, now = new Date()): Promise<void> {
-  for (const c of await getActiveChallenges(db)) {
+  for (const c of (await getActiveChallenges(db)).filter((x) => !x.togetherId)) {
     await db.withTransactionAsync(async () => {
       await db.runAsync(
         'UPDATE challenges SET start_date = ?, updated_at = ?, dirty = 1 WHERE id = ?',

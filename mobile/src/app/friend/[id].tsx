@@ -1,30 +1,37 @@
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Image, StyleSheet, Text, View } from 'react-native';
 
 import { Fig, RIPE_FIG } from '@/components/Fig';
 import { Body, Button, DayDots, DoneBadge, Paper, Title } from '@/components/ui';
+import { getActiveChallenges } from '@/data/db';
 import { getFriendGardens, removeFriend, sendCheer, SocialError } from '@/data/social';
 import { useReload } from '@/data/useReload';
 import { progressOf, toDateKey } from '@/domain/challenge';
-import { CHEERS, type CheerKind, type FriendGarden } from '@/domain/friends';
+import { CHEERS, type CheerKind, type FriendGarden, gardenSummary } from '@/domain/friends';
 import { color, font } from '@/theme';
 
 const MAX_FRUITS_SHOWN = 14;
 const message = (e: unknown) => (e instanceof SocialError ? e.message : '잠시 뒤 다시 시도해 주세요.');
 
-/** 친구 정원 구경 + 응원 보내기 */
+/** 친구 프로필: 친구의 정원, 나와 함께하는 도전 표시, 응원 보내기, 함께 도전하기 */
 export default function FriendScreen() {
+  const db = useSQLiteContext();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [friend, setFriend] = useState<FriendGarden | null | undefined>(undefined);
   const [sending, setSending] = useState(false);
+  const [myTogether, setMyTogether] = useState<Set<string>>(new Set());
 
   const load = useCallback(() => {
+    getActiveChallenges(db).then((list) =>
+      setMyTogether(new Set(list.flatMap((c) => (c.togetherId ? [c.togetherId] : [])))),
+    );
     getFriendGardens()
       .then((list) => setFriend(list.find((f) => f.id === id) ?? null))
       .catch(() => setFriend((f) => f ?? null));
-  }, [id]);
+  }, [id, db]);
   useReload(load);
 
   if (friend === undefined) {
@@ -79,7 +86,16 @@ export default function FriendScreen() {
   return (
     <Paper scroll>
       <Button label="‹ 친구" variant="text" onPress={() => router.back()} style={styles.back} />
-      <Title>{friend.nickname}님의 정원</Title>
+      <Title>{friend.nickname}</Title>
+      <Body muted>
+        {summaryText(gardenSummary(friend, today))}
+      </Body>
+      <Button
+        label={`${friend.nickname}님과 함께 도전하기`}
+        variant="soft"
+        style={styles.together}
+        onPress={() => router.push({ pathname: '/together', params: { friend: friend.id } })}
+      />
 
       <View style={styles.cheerBox}>
         {friend.cheeredToday ? (
@@ -103,6 +119,7 @@ export default function FriendScreen() {
         )}
       </View>
 
+      <Text style={[styles.sectionTitle, styles.gardenTitle]}>{friend.nickname}님의 정원</Text>
       {friend.goals.length === 0 ? (
         <Body muted style={styles.loadingText}>
           아직 심은 나무가 없어요.
@@ -125,7 +142,7 @@ export default function FriendScreen() {
                     <Body muted style={styles.small}>
                       {p.isOver ? '7일이 끝났어요' : `${p.dayNumber}일째`} ·{' '}
                       {p.checkedToday ? '오늘 했어요 ✓' : '오늘은 아직'}
-                      {g.active.togetherId ? ' · 함께하는 도전' : ''}
+                      {g.active.togetherId && myTogether.has(g.active.togetherId) ? ' · 나와 함께' : ''}
                     </Body>
                   </>
                 ) : (
@@ -153,12 +170,19 @@ export default function FriendScreen() {
   );
 }
 
+function summaryText(s: ReturnType<typeof gardenSummary>): string {
+  const doing = s.activeCount > 0 ? `도전 ${s.activeCount}개 · 오늘 ${s.doneToday}개 했어요` : '쉬는 중';
+  return `${doing} · 딴 무화과 ${s.fruits}개`;
+}
+
 const styles = StyleSheet.create({
   loading: { marginTop: 80 },
   loadingText: { textAlign: 'center', marginTop: 40 },
   back: { alignSelf: 'flex-start', paddingHorizontal: 0, minHeight: 36 },
   sectionTitle: { fontFamily: font.title, fontSize: 18, color: color.ink },
-  cheerBox: { marginTop: 16, gap: 10 },
+  cheerBox: { marginTop: 20, gap: 10 },
+  together: { marginTop: 14 },
+  gardenTitle: { marginTop: 24 },
   cheers: { gap: 8 },
   cheerButton: { minHeight: 48 },
   card: {

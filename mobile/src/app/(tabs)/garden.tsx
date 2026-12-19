@@ -54,7 +54,7 @@ export default function GardenScreen() {
                 <Body style={styles.goalTitle}>{g.title}</Body>
                 <Body muted style={styles.small}>
                   {p && g.active
-                    ? `지금 7일 도전 중 · ${p.isOver ? '돌아볼 차례' : `${p.dayNumber}일째`}`
+                    ? `${g.active.togetherId ? '친구와 함께 ' : '지금 '}7일 도전 중 · ${p.isOver ? '돌아볼 차례' : `${p.dayNumber}일째`}`
                     : '쉬는 중'}
                 </Body>
                 <Body muted style={styles.small}>

@@ -1,7 +1,7 @@
 // 친구 기능 서버 통신. 친구 기록은 이 기기에 저장하지 않고 그때그때 서버에서 받는다.
 // 서버 함수는 supabase/migrations/20261219000000_friends.sql 참고.
 
-import { type Db, joinTogether, markTogether } from '@/data/db';
+import { type Db, joinTogether, markTogether, startChallenge } from '@/data/db';
 import { supabase } from '@/data/supabase';
 import { requestSync } from '@/data/syncRunner';
 import {
@@ -117,6 +117,22 @@ export async function inviteFriend(db: Db, challengeId: string, friendId: string
   await markTogether(db, challengeId);
   await requestSync(db);
   await rpc('invite_friend', { challenge: challengeId, friend: friendId });
+}
+
+/**
+ * 친구와 함께하는 7일 도전을 새로 만들고 친구들을 초대한다 (내 목표와는 따로).
+ * 만든 도전 id를 돌려준다. 초대가 일부 실패해도 도전은 남는다.
+ */
+export async function createTogether(
+  db: Db,
+  input: { goalTitle: string; action: string; startDate: string },
+  friendIds: string[],
+): Promise<string> {
+  const id = await startChallenge(db, { goalTitle: input.goalTitle, action: input.action, startDate: input.startDate });
+  await markTogether(db, id);
+  await requestSync(db);
+  for (const f of friendIds) await rpc('invite_friend', { challenge: id, friend: f });
+  return id;
 }
 
 /** 초대를 받아들인다: 같은 할 일·시작일로 도전을 만들고 올린 뒤 답한다. 만든 도전 id를 돌려준다. */
