@@ -24,6 +24,9 @@
    npx supabase functions deploy apple-auth-code
    npx supabase functions deploy delete-account
    ```
+   이 저장소엔 `config.toml` 이 없어 위 명령이 "Missing required field in config" 로 멈춘다.
+   그럴 땐 빈 폴더에서 `npx supabase init` → `link` 한 뒤 `supabase/functions/` 를 그 폴더로 복사하고
+   `npx supabase functions deploy apple-auth-code delete-account --workdir <그 폴더>` 로 올린다.
 6. **Apple 비밀 값 넣기** (Apple 개발자 프로그램 가입 후):
    ```
    npx supabase secrets set APPLE_TEAM_ID=XXXXXXXXXX APPLE_KEY_ID=XXXXXXXXXX \
@@ -36,7 +39,7 @@
 ```
 cd supabase && npm install && npm run check
 ```
-다른 사람 기록 접근 막기, 오래된 고침 무시, 계정 삭제 시 기록 삭제, 친구·응원·함께하는 도전 규칙 등 49개 항목을 확인한다.
+다른 사람 기록 접근 막기, 오래된 고침 무시, 계정 삭제 시 기록 삭제, 친구·응원·함께하는 도전 규칙 등 50개 항목을 확인한다.
 
 ## 친구 기능 구조
 - 친구 코드(6자리)를 넣으면 서로 친구가 된다. 표(friendships, cheers, invites)는 앱에서 직접 못 읽고, `friend_gardens()`·`send_cheer()` 같은 함수로만 다룬다.
