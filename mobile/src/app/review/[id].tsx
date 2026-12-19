@@ -1,12 +1,12 @@
-import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Fig } from '@/components/Fig';
+import { Harvest } from '@/components/Harvest';
 import { Body, Button, DayDots, Paper, Title } from '@/components/ui';
 import { type Challenge, finishChallenge, type GoalSummary, getChallenge, listGoals, startChallenge } from '@/data/db';
+import { requestSync } from '@/data/syncRunner';
 import { type NextChoice, progressOf, toDateKey } from '@/domain/challenge';
 import { color, font } from '@/theme';
 
@@ -24,14 +24,14 @@ export default function ReviewScreen() {
   const [goal, setGoal] = useState<GoalSummary | null>(null);
   const [pick, setPick] = useState<NextChoice>('same');
   const [busy, setBusy] = useState(false);
+  const [revealed, setRevealed] = useState(false);
 
   useEffect(() => {
     (async () => {
-      const c = await getChallenge(db, Number(id));
+      const c = await getChallenge(db, id);
       setChallenge(c);
       if (c) setGoal((await listGoals(db)).find((g) => g.id === c.goalId) ?? null);
     })();
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   }, [db, id]);
 
   if (!challenge) return <Paper>{null}</Paper>;
@@ -45,6 +45,7 @@ export default function ReviewScreen() {
   const go = async () => {
     setBusy(true);
     await finishChallenge(db, challenge.id, pick);
+    requestSync(db);
     if (pick === 'rest') {
       router.dismissTo('/');
     } else if (pick === 'same') {
@@ -55,13 +56,14 @@ export default function ReviewScreen() {
         reminder: challenge.reminder,
         startDate: toDateKey(new Date()),
       });
+      requestSync(db);
       router.dismissTo('/');
     } else {
       router.dismissTo('/');
       router.push({
         pathname: '/new',
         params: {
-          goalId: String(challenge.goalId),
+          goalId: challenge.goalId,
           action: challenge.action,
           cue: challenge.cue ?? '',
           reminder: challenge.reminder ?? '',
@@ -88,8 +90,8 @@ export default function ReviewScreen() {
           {challenge.goalTitle} · {challenge.action}
         </Body>
         <Title style={styles.center}>7일 도전을 마쳤어요</Title>
-        <Fig stage={7} cut size={200} />
-        <Text style={styles.harvest}>무화과 한 알이 잘 익었어요</Text>
+        <Harvest size={200} onRevealed={() => setRevealed(true)} />
+        <Text style={[styles.harvest, { opacity: revealed ? 1 : 0 }]}>무화과 한 알이 잘 익었어요</Text>
         <View style={styles.dots}>
           <DayDots days={days} size={30} />
         </View>

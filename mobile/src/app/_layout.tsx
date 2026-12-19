@@ -6,6 +6,7 @@ import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
 
+import { AuthProvider } from '@/data/auth';
 import { DATABASE_NAME, migrate } from '@/data/db';
 import { color } from '@/theme';
 
@@ -21,13 +22,21 @@ export default function RootLayout() {
 
   return (
     <SQLiteProvider databaseName={DATABASE_NAME} onInit={migrate}>
+      <AuthProvider>
       <StatusBar style="dark" />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.paper } }}>
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="welcome" options={{ gestureEnabled: false, animation: 'fade' }} />
+        <Stack.Screen name="login" options={{ gestureEnabled: false, animation: 'fade' }} />
+        <Stack.Screen name="account" options={{ presentation: 'modal' }} />
         <Stack.Screen name="new" options={{ presentation: 'modal' }} />
         <Stack.Screen name="reminder" options={{ presentation: 'modal' }} />
         <Stack.Screen name="review/[id]" options={{ gestureEnabled: false }} />
+        <Stack.Screen name="friend/[id]" />
+        <Stack.Screen name="together" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="me" options={{ presentation: 'modal' }} />
       </Stack>
+      </AuthProvider>
     </SQLiteProvider>
   );
 }

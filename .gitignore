@@ -26,6 +26,8 @@ npm-debug.log*
 
 # 앱 빌드·의존성·로컬 데이터
 mobile/node_modules/
+supabase/node_modules/
+supabase/.temp/
 mobile/.expo/
 mobile/coverage/
 mobile/dist/

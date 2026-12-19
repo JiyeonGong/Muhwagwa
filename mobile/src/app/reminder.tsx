@@ -1,27 +1,32 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 
 import { ReminderPicker } from '@/components/ReminderPicker';
 import { Body, Button, Paper, Title } from '@/components/ui';
-import { type Challenge, getActiveChallenge, setReminder } from '@/data/db';
+import { type Challenge, getChallenge, setReminder } from '@/data/db';
+import { requestSync } from '@/data/syncRunner';
 
-/** 진행 중인 도전의 알림 시간 바꾸기 */
+/** 도전 하나의 알림 시간 바꾸기 */
 export default function ReminderScreen() {
   const db = useSQLiteContext();
+  const { id } = useLocalSearchParams<{ id: string }>();
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [time, setTime] = useState<string | null>(null);
 
   useEffect(() => {
-    getActiveChallenge(db).then((c) => {
+    getChallenge(db, id).then((c) => {
       setChallenge(c);
       setTime(c?.reminder ?? null);
     });
-  }, [db]);
+  }, [db, id]);
 
   const save = async () => {
-    if (challenge) await setReminder(db, challenge.id, time);
+    if (challenge) {
+      await setReminder(db, challenge.id, time);
+      requestSync(db);
+    }
     router.back(); // 홈으로 돌아가면 알림을 다시 맞춘다
   };
 
